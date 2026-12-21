@@ -28,11 +28,11 @@ window.render = function(){
     setTimeout(() => render(), 1500); return;
   }
   $('empty').style.display = ids.length ? 'none' : 'block';
-  const on = ids.filter(id => { const d = infoData[id] || {}; return d.ts && Date.now() - d.ts < 60000; }).length;
+  const on = ids.filter(id => { const d = infoData[id] || {}; return d.ts && (nowSrv() - d.ts) < 90000; }).length;
   const hs = $('hSub'); if (hs) hs.textContent = ids.length ? `${ids.length} cihaz · ${on} çevrimiçi` : 'Uzaktan masaüstü';
   $('grid').innerHTML = ids.map(id => {
     const d = infoData[id] || {};
-    const online = d.ts && (Date.now() - d.ts) < 60000;
+    const online = d.ts && (nowSrv() - d.ts) < 90000;
     const ramU = (d.ramT - d.ramF) || 0, ramP = d.ramT ? ramU / d.ramT * 100 : 0;
     const dk = (d.disks || [])[0], dP = dk && dk.t ? (dk.t - dk.f) / dk.t * 100 : 0;
     const head = `<div class="ch"><div class="av ${online ? 'live' : ''}">${ic('mon')}<i></i></div>
