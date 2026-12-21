@@ -68,7 +68,7 @@
   const mVoice = document.createElement('div');
   mVoice.className = 'modal'; mVoice.id = 'mVoice';
   mVoice.innerHTML = `<div class="sheet">
-    <div class="shead"><h2 id="vTitle">Sesli Komut</h2><span class="sub">Türkçe · Uzun cümle destekli</span></div>
+    <div class="shead"><h2 id="vTitle">Sesli Komut</h2><button class="sm" id="vResetMic" title="iPhone mikrofonu takılırsa sıfırla">🔄 Sıfırla</button></div>
     <div class="mic-wrap">
       <button id="vMicBtn" aria-label="Konuş">${ic('mic')}</button>
       <div id="vSayBox">Mikrofona basıp uzun veya kısa Türkçe konuş…</div>
@@ -589,59 +589,84 @@
     }
   }
 
-  /* Mobil uyumlu tam temizlenen mikrofon yonetimi */
-  function abortMic(){
+  /* iOS WebKit uyumlu mikrofon yonetimi:
+     - continuous=true + 2sn sessizlikte otomatik gonder (uzun cumlelerde nefes alinca kesmez)
+     - onend icinde ASLA abort() cagirmaz (iOS AVAudioSession kilidini bozmasin)
+     - bitince iOS'ta getUserMedia prime-and-release ile donanim ses kilidini temizler */
+  const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  let micSilence = null, micAudioReady = false, micPriming = false;
+
+  async function releaseIOSAudio(){
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || micPriming) return;
+    micPriming = true;
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ audio: true });
+      s.getTracks().forEach(tr => { try { tr.stop(); } catch(e){} });
+    } catch(e){}
+    micPriming = false;
+  }
+
+  function clearMicTimers(){
     clearTimeout(micWatch); micWatch = null;
+    clearTimeout(micSilence); micSilence = null;
+  }
+
+  function detachRecog(callStop){
+    clearMicTimers();
     listening = false;
     $('vMicBtn').classList.remove('rec');
     if (recog) {
       const r = recog; recog = null;
-      r.onstart = r.onresult = r.onerror = r.onend = null;
-      try { r.abort(); } catch(e){}
+      r.onstart = r.onaudiostart = r.onresult = r.onerror = r.onend = null;
+      if (callStop) {
+        try { r.stop(); } catch(e){ try { r.abort(); } catch(e2){} }
+      }
     }
   }
 
-  function finishMic(){
-    clearTimeout(micWatch); micWatch = null;
+  function abortMic(){
+    detachRecog(true);
+    if (isIOS) setTimeout(releaseIOSAudio, 250);
+  }
+
+  function finishMic(fromOnEnd){
+    clearMicTimers();
     const heard = micHeard.trim();
     const dur = Date.now() - micStartedAt;
     const wasHandled = micHandled;
     micHandled = true;
-    abortMic();
+    /* onend'den geliyorsa stop/abort cagirma; kullanici bastiysa sadece temiz stop() cagir */
+    detachRecog(!fromOnEnd);
+    if (isIOS) setTimeout(releaseIOSAudio, 250);
     if (wasHandled) return;
     if (heard) {
       runVoiceCommand(heard);
     } else if (dur < 500) {
-      setVoiceStatus('Tarayıcı mikrofonu hemen kapattı — tekrar bas veya alttaki kutuya dokunup klavyedeki 🎤 dikte tuşuyla konuş.', true);
+      setVoiceStatus('iOS mikrofonu hemen kapattı — üstten "🔄 Sıfırla"ya bas veya alttaki kutuda klavyedeki 🎤 dikte tuşuyla konuş.', true);
     } else {
-      setVoiceStatus('Ses algılanamadı, mikrofona tekrar basıp konuşabilirsin.', true);
+      setVoiceStatus('Ses algılanamadı — tekrar bas veya üstten "🔄 Sıfırla"yı dene.', true);
     }
   }
 
-  function toggleMic(){
-    if (listening) {
-      /* Kullanici durdurmak icin tekrar basti: simdiye kadar duyulani hemen calistir */
-      finishMic();
-      return;
-    }
+  function startMicInstance(){
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
       setVoiceStatus('Bu tarayıcı mikrofon API’sini açmıyor; alttaki kutuya dokunup klavyenin 🎤 dikte tuşuyla konuşabilirsin.', true);
       $('vCmdIn').focus();
       return;
     }
-    /* Onceki oturumu tamamen temizle (mobilde ikinci kullanimda kilitlenmeyi onler) */
-    abortMic();
+    detachRecog(true);
     try {
       const r = new SR();
       recog = r;
       r.lang = 'tr-TR';
       r.interimResults = true;
-      r.continuous = false;
+      r.continuous = true;
       r.maxAlternatives = 1;
       listening = true;
       micHeard = '';
       micHandled = false;
+      micAudioReady = false;
       micStartedAt = Date.now();
       $('vMicBtn').classList.add('rec');
       $('vSayBox').textContent = 'Mikrofon açılıyor…';
@@ -649,46 +674,75 @@
 
       r.onstart = () => {
         if (recog !== r) return;
-        $('vSayBox').textContent = '🔴 Dinliyorum… Türkçe konuş (bitince durur veya tekrar bas)';
+        $('vSayBox').textContent = '🔴 Dinliyorum… uzun veya kısa konuş, bitince 2 sn bekle veya tekrar bas';
+      };
+      r.onaudiostart = () => {
+        if (recog !== r) return;
+        micAudioReady = true;
       };
       r.onresult = e => {
         if (recog !== r) return;
+        micAudioReady = true;
         let all = '';
         for (let i = 0; i < e.results.length; i++) {
           all += e.results[i][0].transcript + ' ';
         }
         micHeard = all.trim();
-        if (micHeard) $('vSayBox').textContent = '🎤 ' + micHeard;
+        if (micHeard) {
+          $('vSayBox').textContent = '🎤 ' + micHeard;
+          /* Son kelimeden 2 sn sessizlik gecince komutu otomatik gonder */
+          clearTimeout(micSilence);
+          micSilence = setTimeout(() => { if (listening && recog === r) finishMic(false); }, 2000);
+        }
       };
       r.onerror = e => {
         if (recog !== r) return;
         const heard = micHeard.trim();
         micHandled = true;
-        abortMic();
+        detachRecog(false);
+        if (isIOS) setTimeout(releaseIOSAudio, 250);
         if (heard) { runVoiceCommand(heard); return; }
         if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
-          setVoiceStatus('Mikrofon izni verilmedi. Tarayıcı izinlerinden izin ver veya alttaki kutuda klavye 🎤 diktesini kullan.', true);
+          setVoiceStatus('Mikrofon izni verilmedi. Ayarlardan izin ver veya alttaki kutuda klavye 🎤 diktesini kullan.', true);
         } else if (e.error === 'no-speech') {
-          setVoiceStatus('Ses duyulmadı. Mikrofona basıp biraz daha yakından konuş.', true);
+          setVoiceStatus('Ses duyulmadı. Mikrofona tekrar basıp konuşabilirsin.', true);
         } else {
-          setVoiceStatus('Mikrofon hatası (' + e.error + '). Tekrar dene veya alttaki kutuda klavye 🎤 tuşunu kullan.', true);
+          setVoiceStatus('Mikrofon hatası (' + e.error + '). "🔄 Sıfırla"ya bas veya alttaki kutuda klavye 🎤 tuşunu kullan.', true);
         }
       };
       r.onend = () => {
         if (recog !== r) return;
-        finishMic();
+        finishMic(true);
       };
-      /* 14 sn icinde kapanmazsa guvenli bitir */
-      micWatch = setTimeout(() => { if (listening && recog === r) finishMic(); }, 14000);
+      /* 20 sn ust sinir */
+      micWatch = setTimeout(() => { if (listening && recog === r) finishMic(false); }, 20000);
       r.start();
     } catch(err) {
-      abortMic();
-      setVoiceStatus('Mikrofon başlatılamadı; alttaki kutuya dokunup klavye 🎤 dikte tuşuyla konuşabilirsin.', true);
+      detachRecog(false);
+      setVoiceStatus('Mikrofon başlatılamadı — "🔄 Sıfırla"ya basıp tekrar dene.', true);
     }
   }
 
+  function toggleMic(){
+    if (listening) {
+      finishMic(false);
+      return;
+    }
+    startMicInstance();
+  }
+
+  $('vResetMic').onclick = async () => {
+    detachRecog(true);
+    $('vSayBox').textContent = 'Mikrofon oturumu sıfırlanıyor…';
+    setVoiceStatus('');
+    await releaseIOSAudio();
+    await sleep(200);
+    $('vSayBox').textContent = 'Mikrofon hazır! Şimdi mikrofona basıp konuşabilirsin.';
+    toast('Mikrofon sıfırlandı', 1800);
+  };
+
   function openVoice(id){
-    abortMic();
+    detachRecog(true);
     vVoiceDev = id;
     $('vTitle').textContent = ((infoData[id] && infoData[id].name) || id) + ' · Sesli Komut';
     $('vSamples').innerHTML = SAMPLES.map((s, i) => '<button class="sm" data-vs="' + i + '">' + esc(s) + '</button>').join('');
