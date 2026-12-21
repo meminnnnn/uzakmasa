@@ -1,11 +1,9 @@
-/* meminPC v21 eklentileri: Bekci Modu (anti-tamper alarm), Turkce Sesli Komut, HD Ekran Foto */
+/* meminPC v23 eklentileri: Bekci Modu (anti-tamper alarm), Gelismis Turkce Sesli Komut (coklu/uzun cumle + mobil mikrofon duzeltmesi), HD Ekran Foto */
 'use strict';
 (function(){
   if (window.__umExtras) return;
   window.__umExtras = true;
-  
-let gDev = null, gLastImg = '';
-
+  let gDev = null, gLastImg = '';
 
   /* Yeni ikonlar */
   I.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
@@ -35,16 +33,16 @@ let gDev = null, gLastImg = '';
   .gshot{margin-top:12px;border-radius:16px;overflow:hidden;border:1px solid rgba(255,255,255,.12);background:#05050a}
   .gshot img{display:block;width:100%;height:auto}
   .gshot .cap{padding:10px 12px;font-size:12.5px;color:#b8b8cf;display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-  .mic-wrap{display:flex;flex-direction:column;align-items:center;gap:12px;padding:12px 0 8px}
-  #vMicBtn{width:86px;height:86px;border-radius:50%;border:0;background:linear-gradient(135deg,#7c5cff,#c04bff 65%,#ff6ad5);color:#fff;box-shadow:0 12px 32px -8px rgba(160,80,255,.85);transition:transform .15s}
+  .mic-wrap{display:flex;flex-direction:column;align-items:center;gap:12px;padding:10px 0 6px}
+  #vMicBtn{width:88px;height:88px;border-radius:50%;border:0;background:linear-gradient(135deg,#7c5cff,#c04bff 65%,#ff6ad5);color:#fff;box-shadow:0 12px 32px -8px rgba(160,80,255,.85);transition:transform .15s;touch-action:manipulation}
   #vMicBtn svg{width:34px;height:34px}
   #vMicBtn.rec{background:linear-gradient(135deg,#ff4d6a,#ff6ad5);animation:gPulse 1.1s infinite;transform:scale(1.06)}
-  #vSayBox{width:100%;min-height:46px;padding:11px 14px;border-radius:14px;background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.09);font-size:14px;text-align:center;color:#e6e6f5}
-  #vResBox{width:100%;font-size:13px;text-align:center;min-height:20px;color:#5fe39b}
+  #vSayBox{width:100%;min-height:48px;padding:11px 14px;border-radius:14px;background:rgba(0,0,0,.38);border:1px solid rgba(255,255,255,.09);font-size:14px;text-align:center;color:#e6e6f5;line-height:1.45}
+  #vResBox{width:100%;font-size:13px;text-align:center;min-height:20px;color:#5fe39b;line-height:1.5}
   #vResBox.err{color:#ff8a9a}
-  .vq{display:flex;flex-wrap:wrap;gap:6px;margin-top:10px}
+  .vq{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .vq button{font-size:12px;padding:6px 10px;border-radius:99px}
-  .vrow{display:flex;gap:8px;margin-top:12px}.vrow input{flex:1}
+  .vrow{display:flex;gap:8px;margin-top:10px}.vrow input{flex:1}
   `;
   document.head.appendChild(css);
 
@@ -70,19 +68,19 @@ let gDev = null, gLastImg = '';
   const mVoice = document.createElement('div');
   mVoice.className = 'modal'; mVoice.id = 'mVoice';
   mVoice.innerHTML = `<div class="sheet">
-    <div class="shead"><h2 id="vTitle">Sesli Komut</h2><span class="sub">Türkçe</span></div>
+    <div class="shead"><h2 id="vTitle">Sesli Komut</h2><span class="sub">Türkçe · Uzun cümle destekli</span></div>
     <div class="mic-wrap">
       <button id="vMicBtn" aria-label="Konuş">${ic('mic')}</button>
-      <div id="vSayBox">Mikrofona basıp Türkçe konuş ya da aşağıya yaz…</div>
+      <div id="vSayBox">Mikrofona basıp uzun veya kısa Türkçe konuş…</div>
       <div id="vResBox"></div>
     </div>
     <div class="vrow">
-      <input type="text" id="vCmdIn" placeholder="Örn: youtube'da lofi aç, sesi 40 yap" autocomplete="off">
+      <input type="text" id="vCmdIn" placeholder="Örn: sesi 40 yap ve youtube'da lofi aç, 30 dk sonra uyut" autocomplete="off">
       <button class="pri" id="vCmdGo">Gönder</button>
     </div>
-    <div class="sub" style="margin-top:12px">Hızlı örnekler (dokunup dene):</div>
+    <div class="sub" style="margin-top:10px">Hızlı örnekler (dokunup dene):</div>
     <div class="vq" id="vSamples"></div>
-    <div class="btns"><button onclick="closeM('mVoice')">Kapat</button></div>
+    <div class="btns"><button id="vCloseBtn">Kapat</button></div>
   </div>`;
   document.body.appendChild(mVoice);
 
@@ -95,7 +93,9 @@ let gDev = null, gLastImg = '';
   </div>`;
   document.body.appendChild(mSnap);
 
-  [mGuard, mVoice, mSnap].forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
+  [mGuard, mSnap].forEach(m => m.addEventListener('click', e => { if (e.target === m) m.classList.remove('show'); }));
+  mVoice.addEventListener('click', e => { if (e.target === mVoice) { abortMic(); closeM('mVoice'); } });
+  $('vCloseBtn').onclick = () => { abortMic(); closeM('mVoice'); };
 
   /* Kart render'ini zenginlestir (Bekci rozeti, Zamanlayici, Ses %) */
   function decorateCards(){
@@ -150,7 +150,6 @@ let gDev = null, gLastImg = '';
   });
 
   /* ==================== BEKCI MODU ==================== */
-  
   try {
     const pref = JSON.parse(localStorage.getItem('um-guard-pref') || '{}');
     if (typeof pref.lock === 'boolean') $('gLock').checked = pref.lock;
@@ -258,21 +257,19 @@ let gDev = null, gLastImg = '';
     document.body.appendChild(a); a.click(); a.remove();
   };
 
-  /* ==================== TURKCE SESLI KOMUT ==================== */
+  /* ==================== GELISMIS TURKCE SESLI KOMUT ==================== */
   const SAMPLES = [
-    "YouTube'da lofi aç",
-    "Sesi 40 yap",
-    "Sesi kapat",
-    "Parlaklığı 70 yap",
+    "Sesi 40 yap ve YouTube'da lofi aç",
+    "Parlaklığı 60 yapıp 30 dk sonra uyut",
+    "Bekçi modunu aç",
     "Ekranı kapat",
     "Ekran görüntüsü al",
-    "Bekçi modunu aç",
-    "30 dk sonra uyut",
-    "Masaüstünü göster",
-    "Panik modu"
+    "Panik modu",
+    "Bilgisayara söyle birazdan geliyorum"
   ];
   const SITES = {
     'youtube': 'https://www.youtube.com',
+    'yutup': 'https://www.youtube.com',
     'spotify': 'https://open.spotify.com',
     'netflix': 'https://www.netflix.com',
     'instagram': 'https://www.instagram.com',
@@ -283,259 +280,424 @@ let gDev = null, gLastImg = '';
     'gmail': 'https://mail.google.com',
     'twitch': 'https://www.twitch.tv',
     'twitter': 'https://x.com',
-    'x': 'https://x.com'
+    'x': 'https://x.com',
+    'kick': 'https://kick.com'
   };
 
-  let vVoiceDev = null, recog = null, listening = false;
+  let vVoiceDev = null, recog = null, listening = false, micWatch = null, micHeard = '', micStartedAt = 0, micHandled = false;
+
   function setVoiceStatus(msg, isErr){
     const el = $('vResBox');
     el.textContent = msg || '';
     el.className = isErr ? 'err' : '';
   }
 
+  /* Turkce konusma sayilarini rakama cevir */
+  function normalizeTrNums(s){
+    let r = s
+      .replace(/\byarım\s+saat\b/g, '30 dakika')
+      .replace(/\bçeyrek\s+saat\b/g, '15 dakika')
+      .replace(/\bbir\s+buçuk\s+saat\b/g, '90 dakika')
+      .replace(/\biki\s+buçuk\s+saat\b/g, '150 dakika');
+    const tens = { 'on':10,'yirmi':20,'otuz':30,'kırk':40,'elli':50,'altmış':60,'yetmiş':70,'seksen':80,'doksan':90 };
+    const ones = { 'sıfır':0,'bir':1,'iki':2,'üç':3,'dört':4,'beş':5,'altı':6,'yedi':7,'sekiz':8,'dokuz':9 };
+    /* "yirmi beş" gibi bilesik sayilar */
+    r = r.replace(/\b(on|yirmi|otuz|kırk|elli|altmış|yetmiş|seksen|doksan)\s+(bir|iki|üç|dört|beş|altı|yedi|sekiz|dokuz)\b/g,
+      (_, a, b) => String(tens[a] + ones[b]));
+    r = r.replace(/\byüz\b/g, '100');
+    Object.keys(tens).forEach(k => { r = r.replace(new RegExp('\\b' + k + '\\b', 'g'), String(tens[k])); });
+    Object.keys(ones).forEach(k => { r = r.replace(new RegExp('\\b' + k + '\\b', 'g'), String(ones[k])); });
+    return r;
+  }
+
+  /* Kibarlik / konusma dolgu sozcuklerini temizle */
+  function stripFillers(s){
+    return s
+      .replace(/^(?:hey\s+)?(?:memin\s*pc|bilgisayar(?:ım)?|kanka|kardeşim|lütfen|acaba|bana|şimdi|hemen|bir\s+de|şöyle|şey)\s+/gi, '')
+      .replace(/\b(?:lütfen|acaba|rica\s+etsem|olur\s+mu|tamam\s+mı)\b/gi, '')
+      .replace(/\b(?:yapar\s*mısın|yapabilir\s*misin|yapıver|yap\s+lütfen)\b/gi, 'yap')
+      .replace(/\b(?:açar\s*mısın|açabilir\s*misin|açıver)\b/gi, 'aç')
+      .replace(/\b(?:kapatır\s*mısın|kapatabilir\s*misin|kapatıver)\b/gi, 'kapat')
+      .replace(/\b(?:kısar\s*mısın|kısabilir\s*misin)\b/gi, 'kıs')
+      .replace(/\b(?:artırır\s*mısın|arttırır\s*mısın|yükseltir\s*misin)\b/gi, 'artır')
+      .replace(/\b(?:uyutur\s*musun|uyutabilir\s*misin)\b/gi, 'uyut')
+      .replace(/\b(?:kilitler\s*misin|kilitleyebilir\s*misin)\b/gi, 'kilitle')
+      .replace(/\b(?:alarak|alır\s*mısın|alabilir\s*misin|çeker\s*misin|çekebilir\s*misin)\b/gi, 'al')
+      .replace(/\b(?:arar\s*mısın|aratır\s*mısın|bakabilir\s*misin|bakar\s*mısın)\b/gi, 'ara')
+      .replace(/\b(?:durdurur\s*musun|duraklatır\s*mısın)\b/gi, 'durdur')
+      .replace(/\b(?:oynatır\s*mısın|başlatır\s*mısın|çalar\s*mısın)\b/gi, 'oynat')
+      .replace(/\b(?:gösterir\s*misin|indirir\s*misin)\b/gi, 'göster')
+      .replace(/[?!]+$/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+
   function cleanTrSuffix(s){
-    return s.replace(/['’](?:da|de|ta|te|yi|yı|yu|yü|i|ı|u|ü|ni|nı|nu|nü)$/i, '').trim();
+    return s
+      .replace(/['’](?:da|de|ta|te|yi|yı|yu|yü|i|ı|u|ü|ni|nı|nu|nü|a|e|ya|ye)$/i, '')
+      .replace(/\b(?:uygulamasını|uygulamasini|programını|programini|tarayıcısını|tarayicisini|sitesini|sayfasını)\b/gi, '')
+      .trim();
+  }
+
+  /* Uzun birlesik cumleyi birden cok alt komuta bol */
+  function splitClauses(raw){
+    const low = raw.toLocaleLowerCase('tr').trim();
+    /* "bilgisayara söyle ..." mesaji bolunmesin */
+    if (/^(?:bilgisayara\s+)?(?:söyle|sesli oku|mesaj gönder|ekrana yaz)\b/.test(low)) return [raw];
+    /* URL varsa bolme */
+    if (/https?:\/\/\S+/i.test(raw) && raw.trim().split(/\s+/).length <= 3) return [raw];
+
+    let s = raw
+      .replace(/\b(yapıp|açıp|kapatıp|kısıp|artırıp|arttırıp|kilitleyip|alıp|çekip|durdurup|başlatıp|indirip)\b/gi, m => {
+        const stem = m.toLocaleLowerCase('tr')
+          .replace(/yapıp$/, 'yap').replace(/açıp$/, 'aç').replace(/kapatıp$/, 'kapat')
+          .replace(/kısıp$/, 'kıs').replace(/artt?ırıp$/, 'artır').replace(/kilitleyip$/, 'kilitle')
+          .replace(/alıp$/, 'al').replace(/çekip$/, 'çek').replace(/durdurup$/, 'durdur')
+          .replace(/başlatıp$/, 'başlat').replace(/indirip$/, 'indir');
+        return stem + ' || ';
+      })
+      .replace(/\s*(?:,|;|\.\s+|\bve\b|\bsonra\s+da\b|\bdaha\s+sonra\b|\bardından\b|\bhemen\s+ardından\b|\bbir\s+de\b|\bayrıca\b|\büstüne\b)\s*/gi, ' || ');
+    /* "sonra" zamanlayicida ("30 dakika sonra uyut") kullanilir; sayi+birimden gelmiyorsa bol (lookbehind olmadan Safari uyumlu) */
+    s = s.replace(/(\S+)\s+\bsonra\b\s+/gi, (m, prev) => /^(?:dakika|dk|saat|sa|saniye|sn)$/i.test(prev) ? m : prev + ' || ');
+    return s.split('||').map(x => x.trim()).filter(Boolean);
+  }
+
+  async function execClause(rawClause, id, d){
+    const orig = rawClause.trim();
+    if (!orig) return null;
+    const need16 = (d.ver || 0) < 16;
+    let t = stripFillers(normalizeTrNums(orig.toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim()));
+    /* Bir kez daha bastaki dolgu kelimeleri sil (ic ice olanlar icin) */
+    t = stripFillers(t);
+    if (!t) return null;
+
+    /* 1) Panik / Gizlilik */
+    if (/panik|gizlilik|her ?şeyi gizle|acil gizle/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'mute' });
+      await cmd(id, { t: 'k', key: 'WIND' });
+      await cmd(id, { t: 'pow', a: 'lock' });
+      return '🚨 Panik modu';
+    }
+
+    /* 2) Bekci modu */
+    if (/bekçi|kurcalama|kimse dokunmasın|alarm/.test(t)) {
+      if (need16) return { err: 'Bekçi için ajan v16 gerekir' };
+      if (/kapat|durdur|iptal|bitir|devre dışı/.test(t)) {
+        await cmd(id, { t: 'guard', on: false });
+        return '🛡️ Bekçi kapatıldı';
+      }
+      await cmd(id, { t: 'guard', on: true, lock: $('gLock').checked, beep: $('gBeep').checked });
+      return '🛡️ Bekçi aktif';
+    }
+
+    /* 3) Zamanlayici */
+    if (/zamanlayıcı.*(iptal|kapat|durdur)|uykuyu iptal|kapatmayı iptal/.test(t)) {
+      if (need16) return { err: 'Zamanlayıcı için v16 gerekir' };
+      await cmd(id, { t: 'timer', act: 'cancel', min: 0 });
+      return '⏱️ Zamanlayıcı iptal';
+    }
+    const tm = t.match(/(\d+)\s*(dakika|dk|saat|sa)\s*(?:sonra|içinde)\s*(?:bilgisayarı\s*)?(uyut|hazırda|kapat)/);
+    if (tm) {
+      if (need16) return { err: 'Zamanlayıcı için v16 gerekir' };
+      let mins = parseInt(tm[1], 10);
+      if (/saat|sa/.test(tm[2])) mins *= 60;
+      const act = /kapat/.test(tm[3]) ? 'off' : 'hib';
+      await cmd(id, { t: 'timer', min: mins, act });
+      return '⏱️ ' + mins + ' dk sonra ' + (act === 'off' ? 'kapanacak' : 'uyuyacak');
+    }
+
+    /* 4) Ekran goruntusu */
+    if (/ekran görüntüsü|ekran foto|screenshot|ekranı çek|fotoğrafını çek/.test(t)) {
+      if (need16) return { err: 'HD Foto için v16 gerekir' };
+      setTimeout(() => { closeM('mVoice'); takeSnap(id); }, 250);
+      return '📸 HD ekran görüntüsü';
+    }
+
+    /* 5) Sesli oku / bilgisayara mesaj */
+    const sayM = orig.match(/^(?:bilgisayara\s+)?(?:söyle|sesli oku|mesaj gönder|ekrana yaz)[:\s]+(.+)$/i);
+    if (sayM) {
+      if (need16) return { err: 'Sesli okuma için v16 gerekir' };
+      await cmd(id, { t: 'say', text: sayM[1].trim(), speak: /söyle|sesli/i.test(orig) });
+      return '💬 Okundu: “' + sayM[1].trim().slice(0, 32) + '”';
+    }
+
+    /* 6) Ses seviyesi */
+    if (/ses\S*\s*(fulle|son ses|maksimum|en yüksek)/.test(t)) {
+      if (!need16) { await cmd(id, { t: 'pow', a: 'vol', v: 100 }); return '🔊 Ses %100'; }
+    }
+    const volM = t.match(/ses\S*[^0-9]{0,18}%?(\d{1,3})/) || t.match(/(?:yüzde|%)\s*(\d{1,3})[^0-9]{0,10}ses/);
+    if (volM) {
+      if (need16) return { err: 'Tam ses ayarı için v16 gerekir' };
+      const v = Math.max(0, Math.min(100, parseInt(volM[1], 10)));
+      await cmd(id, { t: 'pow', a: 'vol', v });
+      return '🔊 Ses %' + v;
+    }
+    if (/ses\S*\s*(kapat|sustur|kes|sıfırla)|sessize al|sessiz yap/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'mute' });
+      return '🔇 Sessiz';
+    }
+    if (/ses\S*\s*(aç|artır|arttır|yükselt|çoğalt)/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'volup' });
+      return '🔊 Ses artırıldı';
+    }
+    if (/ses\S*\s*(kıs|azalt|düşür|indir)/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'voldown' });
+      return '🔉 Ses kısıldı';
+    }
+
+    /* 7) Parlaklik */
+    if (/parlakl\S*\s*(fulle|en yüksek|maksimum)/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'bright', v: 100 });
+      return '☀️ Parlaklık %100';
+    }
+    if (/parlakl\S*\s*(en düşük|minimum|kıs|azalt|düşür)/.test(t) && !/\d/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'bright', v: 25 });
+      return '☀️ Parlaklık %25';
+    }
+    if (/parlakl\S*\s*(artır|arttır|yükselt|aç)/.test(t) && !/\d/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'bright', v: 85 });
+      return '☀️ Parlaklık %85';
+    }
+    const brM = t.match(/parlakl\S*[^0-9]{0,18}%?(\d{1,3})/);
+    if (brM) {
+      const v = Math.max(0, Math.min(100, parseInt(brM[1], 10)));
+      await cmd(id, { t: 'pow', a: 'bright', v });
+      return '☀️ Parlaklık %' + v;
+    }
+
+    /* 8) Ekran / Guc / Masaustu */
+    if (/ekranı kapat|monitörü kapat|ekranı karart/.test(t)) {
+      if (need16) return { err: 'Ekran kapatma için v16 gerekir' };
+      await cmd(id, { t: 'pow', a: 'screenoff' });
+      return '🌙 Monitör kapatıldı';
+    }
+    if (/kilitle/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'lock' });
+      return '🔒 Kilitlendi';
+    }
+    if (/masaüstü|pencereleri indir|her şeyi indir/.test(t)) {
+      await cmd(id, { t: 'k', key: 'WIND' });
+      return '🖥️ Masaüstü';
+    }
+    if (/(?:bilgisayarı\s*)?(?:uyut|hazırda beklet|uyku moduna al)/.test(t)) {
+      await cmd(id, { t: 'hib' });
+      return '🌙 Hazırda bekletiliyor';
+    }
+    if (/yeniden başlat/.test(t)) {
+      if (!confirm('Bilgisayar yeniden başlatılsın mı?')) return 'İptal edildi';
+      await cmd(id, { t: 'pow', a: 'restart' });
+      return '🔄 Yeniden başlatılıyor';
+    }
+
+    /* 9) Medya */
+    if (/(?:müziği|videoyu|şarkıyı)?\s*(?:durdur|oynat|devam et|duraklat)/.test(t) && !/youtube|spotify/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'play' });
+      return '⏯️ Oynat/Duraklat';
+    }
+    if (/sonraki|şarkıyı geç|videoyu geç|sıradaki/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'next' });
+      return '⏭️ Sonraki';
+    }
+    if (/önceki|önceki şarkı/.test(t)) {
+      await cmd(id, { t: 'pow', a: 'prev' });
+      return '⏮️ Önceki';
+    }
+
+    /* 10) Direkt URL */
+    const urlM = orig.match(/(https?:\/\/\S+)/i);
+    if (urlM) {
+      if (need16) return { err: 'Link açmak için v16 gerekir' };
+      await cmd(id, { t: 'open', url: urlM[1] });
+      return '🌐 Link açıldı';
+    }
+
+    /* 11) YouTube aramasi (uzun cumle ici dahil) */
+    const ytM = t.match(/(?:youtube|yutup)(?:'da|’da|da|'dan|’dan|dan|\s+üzerinde|\s+içinde)?\s+(.+?)(?:\s+(?:aç|ara|çal|oynat|izle|dinle|getir|bul))?$/);
+    if (ytM && ytM[1] && !/^(?:aç|kapat|gir|git)$/.test(ytM[1].trim())) {
+      if (need16) return { err: 'YouTube için v16 gerekir' };
+      const q = ytM[1].replace(/\b(?:videosu|videoları|şarkısı|müziği|diye)\b/gi, '').trim() || ytM[1].trim();
+      await cmd(id, { t: 'open', url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) });
+      return '▶️ YouTube: ' + q;
+    }
+
+    /* 12) Google aramasi (uzun cumle ici dahil) */
+    const gM = t.match(/(?:google|gugıl)(?:'da|’da|da|'dan|’dan|dan)?\s+(.+?)(?:\s+(?:ara|arat|aç|bak|bul))?$/)
+            || t.match(/(.+?)\s+(?:ara|arat|nedir|ne demek|kaçta|hava durumu)$/);
+    if (gM) {
+      if (need16) return { err: 'Arama için v16 gerekir' };
+      const q = (gM[1] || '').replace(/\b(?:diye|hakkında)\b/gi, '').trim();
+      if (q && q !== 'google') {
+        await cmd(id, { t: 'open', url: 'https://www.google.com/search?q=' + encodeURIComponent(q) });
+        return '🔍 Google: ' + q;
+      }
+    }
+
+    /* 13) Uygulama kapat */
+    const killM = t.match(/(.+?)\s+kapat$/);
+    if (killM) {
+      if (need16) return { err: 'Uygulama kapatma için v16 gerekir' };
+      const app = cleanTrSuffix(killM[1]);
+      if (app && !/^(bilgisayar|ekran|monitör|ses)/.test(app)) {
+        await cmd(id, { t: 'killName', name: app });
+        return '✖️ Kapatıldı: ' + app;
+      }
+    }
+
+    /* 14) Site veya Uygulama ac */
+    const openM = t.match(/(.+?)\s+(?:aç|gir|başlat|çalıştır)$/);
+    if (openM) {
+      if (need16) return { err: 'Açma komutu için v16 gerekir' };
+      const name = cleanTrSuffix(openM[1]);
+      if (SITES[name]) {
+        await cmd(id, { t: 'open', url: SITES[name] });
+        return '🌐 Açıldı: ' + name;
+      }
+      if (name) {
+        await cmd(id, { t: 'launchName', name });
+        return '🚀 Açılıyor: ' + name;
+      }
+    }
+
+    /* 15) Uzun soru/arama niyeti varsa (en az 2 kelime) otomatik Google'da ara */
+    if (t.split(' ').length >= 3 && !need16) {
+      await cmd(id, { t: 'open', url: 'https://www.google.com/search?q=' + encodeURIComponent(orig) });
+      return '🔍 Google araması: ' + orig.slice(0, 36);
+    }
+
+    return null;
   }
 
   async function runVoiceCommand(raw){
     const text = String(raw || '').trim();
     if (!text || !vVoiceDev) return;
     $('vSayBox').textContent = '“' + text + '”';
-    const t = text.toLocaleLowerCase('tr').replace(/\s+/g, ' ').trim();
-    const id = vVoiceDev;
-    const d = infoData[id] || {};
-    const need16 = () => { if ((d.ver || 0) < 16) { setVoiceStatus('Bu komut için ajan v16 gerekir.', true); return true; } return false; };
-
-    /* 1) Panik / Gizlilik modu */
-    if (/panik|gizlilik|her ?şeyi gizle/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'mute' });
-      await cmd(id, { t: 'k', key: 'WIND' });
-      await cmd(id, { t: 'pow', a: 'lock' });
-      return setVoiceStatus('🚨 Panik modu: ses kapatıldı, masaüstü açıldı, PC kilitlendi.');
+    const id = vVoiceDev, d = infoData[id] || {};
+    const clauses = splitClauses(text);
+    const done = [], errs = [];
+    for (let i = 0; i < clauses.length; i++) {
+      const r = await execClause(clauses[i], id, d);
+      if (r && r.err) errs.push(r.err);
+      else if (r) done.push(r);
+      if (clauses.length > 1 && i < clauses.length - 1) await sleep(220);
     }
-
-    /* 2) Bekci modu */
-    if (/bekçi|alarm/.test(t)) {
-      if (need16()) return;
-      if (/kapat|durdur|iptal|bitir/.test(t)) {
-        await cmd(id, { t: 'guard', on: false });
-        return setVoiceStatus('🛡️ Bekçi Modu kapatıldı.');
-      }
-      if (/aç|başlat|kur|aktif/.test(t)) {
-        await cmd(id, { t: 'guard', on: true, lock: $('gLock').checked, beep: $('gBeep').checked });
-        return setVoiceStatus('🛡️ Bekçi Modu aktifleştirildi!');
-      }
+    if (done.length) {
+      setVoiceStatus((done.length > 1 ? done.length + ' komut: ' : '') + done.join(' · ') + (errs.length ? ' (Hata: ' + errs.join(', ') + ')' : ''), false);
+    } else if (errs.length) {
+      setVoiceStatus(errs.join(' · '), true);
+    } else {
+      setVoiceStatus('Anlaşılamadı. Örn: "Sesi 40 yap ve YouTube\'da lofi aç".', true);
     }
-
-    /* 3) Zamanlayici (X dk / saat sonra uyut / kapat) */
-    if (/zamanlayıcı.*(iptal|kapat|durdur)|uykuyu iptal|kapatmayı iptal/.test(t)) {
-      if (need16()) return;
-      await cmd(id, { t: 'timer', act: 'cancel', min: 0 });
-      return setVoiceStatus('⏱️ Zamanlayıcı iptal edildi.');
-    }
-    const tm = t.match(/(\d+)\s*(dakika|dk|saat|sa)\s*sonra\s*(uyut|hazırda|kapat)/);
-    if (tm) {
-      if (need16()) return;
-      let mins = parseInt(tm[1], 10);
-      if (/saat|sa/.test(tm[2])) mins *= 60;
-      const act = /kapat/.test(tm[3]) ? 'off' : 'hib';
-      await cmd(id, { t: 'timer', min: mins, act });
-      return setVoiceStatus('⏱️ ' + mins + ' dk sonra ' + (act === 'off' ? 'kapatılacak.' : 'uyutulacak.'));
-    }
-
-    /* 4) Ekran goruntusu */
-    if (/ekran görüntüsü|ekran foto|screenshot|foto çek/.test(t)) {
-      if (need16()) return;
-      setVoiceStatus('📸 HD ekran görüntüsü alınıyor…');
-      closeM('mVoice');
-      return takeSnap(id);
-    }
-
-    /* 5) Sesli oku / bilgisayara mesaj gonder */
-    const sayM = text.match(/^(?:bilgisayara\s+)?(?:söyle|sesli oku|mesaj gönder|ekrana yaz)[:\s]+(.+)$/i);
-    if (sayM) {
-      if (need16()) return;
-      await cmd(id, { t: 'say', text: sayM[1].trim(), speak: /söyle|sesli/.test(t) });
-      return setVoiceStatus('💬 Bilgisayara gönderildi: “' + sayM[1].trim() + '”');
-    }
-
-    /* 6) Tam ses yuzdesi */
-    const volM = t.match(/ses\S*\s*%?(\d{1,3})/) || t.match(/%?(\d{1,3})\s*ses/);
-    if (volM) {
-      if (need16()) return;
-      const v = Math.max(0, Math.min(100, parseInt(volM[1], 10)));
-      await cmd(id, { t: 'pow', a: 'vol', v });
-      return setVoiceStatus('🔊 Ses %' + v + ' yapıldı.');
-    }
-    if (/ses\S*\s*(kapat|sustur|kes)|sessize al|sessiz yap/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'mute' });
-      return setVoiceStatus('🔇 Ses kapatıldı / açıldı.');
-    }
-    if (/ses\S*\s*(aç|artır|arttır|yükselt|çoğalt)/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'volup' });
-      return setVoiceStatus('🔊 Ses artırıldı.');
-    }
-    if (/ses\S*\s*(kıs|azalt|düşür)/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'voldown' });
-      return setVoiceStatus('🔉 Ses kısıldı.');
-    }
-
-    /* 7) Parlaklik */
-    const brM = t.match(/parlakl\S*\s*%?(\d{1,3})/);
-    if (brM) {
-      const v = Math.max(0, Math.min(100, parseInt(brM[1], 10)));
-      await cmd(id, { t: 'pow', a: 'bright', v });
-      return setVoiceStatus('☀️ Parlaklık %' + v + ' yapıldı.');
-    }
-
-    /* 8) Ekran / Guc / Masaustu */
-    if (/ekranı kapat|monitörü kapat|ekranı karart/.test(t)) {
-      if (need16()) return;
-      await cmd(id, { t: 'pow', a: 'screenoff' });
-      return setVoiceStatus('🌙 Monitör kapatıldı (PC çalışmaya devam eder).');
-    }
-    if (/kilitle/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'lock' });
-      return setVoiceStatus('🔒 Bilgisayar kilitlendi.');
-    }
-    if (/masaüstü|pencereleri indir/.test(t)) {
-      await cmd(id, { t: 'k', key: 'WIND' });
-      return setVoiceStatus('🖥️ Masaüstü gösterildi.');
-    }
-    if (/^(?:bilgisayarı\s*)?(?:uyut|hazırda beklet)$/.test(t)) {
-      await cmd(id, { t: 'hib' });
-      return setVoiceStatus('🌙 Bilgisayar hazırda bekletiliyor…');
-    }
-    if (/yeniden başlat/.test(t)) {
-      if (!confirm('Bilgisayar yeniden başlatılsın mı?')) return;
-      await cmd(id, { t: 'pow', a: 'restart' });
-      return setVoiceStatus('🔄 Bilgisayar yeniden başlatılıyor…');
-    }
-
-    /* 9) Medya kontrol */
-    if (/^(?:müziği\s*|videoyu\s*)?(?:durdur|oynat|devam et|duraklat|başlat)$/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'play' });
-      return setVoiceStatus('⏯️ Oynat / Duraklat gönderildi.');
-    }
-    if (/sonraki|şarkıyı geç|ileri geç|sıradaki/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'next' });
-      return setVoiceStatus('⏭️ Sonraki parçaya geçildi.');
-    }
-    if (/önceki|geri dön|önceki şarkı/.test(t)) {
-      await cmd(id, { t: 'pow', a: 'prev' });
-      return setVoiceStatus('⏮️ Önceki parçaya dönüldü.');
-    }
-
-    /* 10) Direkt URL ac */
-    const urlM = text.match(/(https?:\/\/\S+)/i);
-    if (urlM) {
-      if (need16()) return;
-      await cmd(id, { t: 'open', url: urlM[1] });
-      return setVoiceStatus('🌐 Link bilgisayarda açıldı.');
-    }
-
-    /* 11) YouTube aramasi */
-    const ytM = t.match(/^youtube(?:'da|’da|da|\s+üzerinde)?\s+(.+?)(?:\s+(?:aç|ara|çal|oynat|izle))?$/);
-    if (ytM && ytM[1] && !/^(?:aç|kapat)$/.test(ytM[1])) {
-      if (need16()) return;
-      const q = ytM[1].trim();
-      await cmd(id, { t: 'open', url: 'https://www.youtube.com/results?search_query=' + encodeURIComponent(q) });
-      return setVoiceStatus('▶️ YouTube araması açıldı: ' + q);
-    }
-
-    /* 12) Google aramasi */
-    const gM = t.match(/^google(?:'da|’da|da)?\s+(.+?)(?:\s+(?:ara|arat|aç))?$/) || t.match(/^(.+?)\s+(?:ara|arat)$/);
-    if (gM) {
-      if (need16()) return;
-      const q = (gM[1] || gM[2] || '').trim();
-      if (q && q !== 'google') {
-        await cmd(id, { t: 'open', url: 'https://www.google.com/search?q=' + encodeURIComponent(q) });
-        return setVoiceStatus('🔍 Google’da arandı: ' + q);
-      }
-    }
-
-    /* 13) Uygulama kapat */
-    const killM = t.match(/^(.+?)\s+kapat$/);
-    if (killM) {
-      if (need16()) return;
-      const app = cleanTrSuffix(killM[1]);
-      if (app && app !== 'bilgisayarı' && app !== 'bilgisayar') {
-        await cmd(id, { t: 'killName', name: app });
-        return setVoiceStatus('✖️ Kapatma isteği gönderildi: ' + app);
-      }
-    }
-
-    /* 14) Site veya Uygulama ac */
-    const openM = t.match(/^(.+?)\s+aç$/);
-    if (openM) {
-      if (need16()) return;
-      const name = cleanTrSuffix(openM[1]);
-      if (SITES[name]) {
-        await cmd(id, { t: 'open', url: SITES[name] });
-        return setVoiceStatus('🌐 Açıldı: ' + name);
-      }
-      await cmd(id, { t: 'launchName', name });
-      return setVoiceStatus('🚀 Uygulama açılıyor: ' + name);
-    }
-
-    setVoiceStatus('Anlayamadım. Örn: "YouTube\'da lofi aç", "Sesi 40 yap", "Bekçi modunu aç".', true);
   }
 
-  function stopMic(){
+  /* Mobil uyumlu tam temizlenen mikrofon yonetimi */
+  function abortMic(){
+    clearTimeout(micWatch); micWatch = null;
     listening = false;
     $('vMicBtn').classList.remove('rec');
-    if (recog) { try { recog.stop(); } catch(e){} }
+    if (recog) {
+      const r = recog; recog = null;
+      r.onstart = r.onresult = r.onerror = r.onend = null;
+      try { r.abort(); } catch(e){}
+    }
+  }
+
+  function finishMic(){
+    clearTimeout(micWatch); micWatch = null;
+    const heard = micHeard.trim();
+    const dur = Date.now() - micStartedAt;
+    const wasHandled = micHandled;
+    micHandled = true;
+    abortMic();
+    if (wasHandled) return;
+    if (heard) {
+      runVoiceCommand(heard);
+    } else if (dur < 500) {
+      setVoiceStatus('Tarayıcı mikrofonu hemen kapattı — tekrar bas veya alttaki kutuya dokunup klavyedeki 🎤 dikte tuşuyla konuş.', true);
+    } else {
+      setVoiceStatus('Ses algılanamadı, mikrofona tekrar basıp konuşabilirsin.', true);
+    }
   }
 
   function toggleMic(){
-    if (listening) { stopMic(); return; }
+    if (listening) {
+      /* Kullanici durdurmak icin tekrar basti: simdiye kadar duyulani hemen calistir */
+      finishMic();
+      return;
+    }
     const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
     if (!SR) {
-      setVoiceStatus('Bu tarayıcı doğrudan mikrofon tanımayı desteklemiyor; klavyenin 🎤 dikte tuşunu veya metin kutusunu kullanabilirsin.', true);
+      setVoiceStatus('Bu tarayıcı mikrofon API’sini açmıyor; alttaki kutuya dokunup klavyenin 🎤 dikte tuşuyla konuşabilirsin.', true);
       $('vCmdIn').focus();
       return;
     }
+    /* Onceki oturumu tamamen temizle (mobilde ikinci kullanimda kilitlenmeyi onler) */
+    abortMic();
     try {
-      recog = new SR();
-      recog.lang = 'tr-TR';
-      recog.interimResults = true;
-      recog.maxAlternatives = 1;
+      const r = new SR();
+      recog = r;
+      r.lang = 'tr-TR';
+      r.interimResults = true;
+      r.continuous = false;
+      r.maxAlternatives = 1;
       listening = true;
+      micHeard = '';
+      micHandled = false;
+      micStartedAt = Date.now();
       $('vMicBtn').classList.add('rec');
-      $('vSayBox').textContent = 'Dinliyorum… Türkçe konuş';
+      $('vSayBox').textContent = 'Mikrofon açılıyor…';
       setVoiceStatus('');
-      let finalTxt = '';
-      recog.onresult = e => {
-        let interim = '';
-        for (let i = e.resultIndex; i < e.results.length; i++) {
-          const tr = e.results[i][0].transcript;
-          if (e.results[i].isFinal) finalTxt += tr; else interim += tr;
+
+      r.onstart = () => {
+        if (recog !== r) return;
+        $('vSayBox').textContent = '🔴 Dinliyorum… Türkçe konuş (bitince durur veya tekrar bas)';
+      };
+      r.onresult = e => {
+        if (recog !== r) return;
+        let all = '';
+        for (let i = 0; i < e.results.length; i++) {
+          all += e.results[i][0].transcript + ' ';
         }
-        $('vSayBox').textContent = (finalTxt || interim) || 'Dinliyorum…';
+        micHeard = all.trim();
+        if (micHeard) $('vSayBox').textContent = '🎤 ' + micHeard;
       };
-      recog.onerror = e => {
-        stopMic();
-        setVoiceStatus(e.error === 'not-allowed' ? 'Mikrofon izni verilmedi.' : 'Ses algılanamadı (' + e.error + '). Aşağıdan yazarak da deneyebilirsin.', true);
+      r.onerror = e => {
+        if (recog !== r) return;
+        const heard = micHeard.trim();
+        micHandled = true;
+        abortMic();
+        if (heard) { runVoiceCommand(heard); return; }
+        if (e.error === 'not-allowed' || e.error === 'service-not-allowed') {
+          setVoiceStatus('Mikrofon izni verilmedi. Tarayıcı izinlerinden izin ver veya alttaki kutuda klavye 🎤 diktesini kullan.', true);
+        } else if (e.error === 'no-speech') {
+          setVoiceStatus('Ses duyulmadı. Mikrofona basıp biraz daha yakından konuş.', true);
+        } else {
+          setVoiceStatus('Mikrofon hatası (' + e.error + '). Tekrar dene veya alttaki kutuda klavye 🎤 tuşunu kullan.', true);
+        }
       };
-      recog.onend = () => {
-        stopMic();
-        if (finalTxt.trim()) runVoiceCommand(finalTxt.trim());
+      r.onend = () => {
+        if (recog !== r) return;
+        finishMic();
       };
-      recog.start();
+      /* 14 sn icinde kapanmazsa guvenli bitir */
+      micWatch = setTimeout(() => { if (listening && recog === r) finishMic(); }, 14000);
+      r.start();
     } catch(err) {
-      stopMic();
-      setVoiceStatus('Mikrofon başlatılamadı; klavye diktesini veya metin kutusunu kullanabilirsin.', true);
+      abortMic();
+      setVoiceStatus('Mikrofon başlatılamadı; alttaki kutuya dokunup klavye 🎤 dikte tuşuyla konuşabilirsin.', true);
     }
   }
 
   function openVoice(id){
+    abortMic();
     vVoiceDev = id;
     $('vTitle').textContent = ((infoData[id] && infoData[id].name) || id) + ' · Sesli Komut';
     $('vSamples').innerHTML = SAMPLES.map((s, i) => '<button class="sm" data-vs="' + i + '">' + esc(s) + '</button>').join('');
-    $('vSayBox').textContent = 'Mikrofona basıp Türkçe konuş ya da aşağıya yaz…';
+    $('vSayBox').textContent = 'Mikrofona basıp uzun veya kısa Türkçe konuş…';
     setVoiceStatus('');
     showM('mVoice');
   }
+
+  /* Mobilde cift tetiklenmeyi onlemek icin sadece click (touch-action:manipulation ile gecikmesiz) */
   $('vMicBtn').onclick = toggleMic;
   $('vCmdGo').onclick = () => { const v = $('vCmdIn').value.trim(); if (v) { $('vCmdIn').value = ''; runVoiceCommand(v); } };
   $('vCmdIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('vCmdGo').click(); } });
