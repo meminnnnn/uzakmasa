@@ -1,5 +1,5 @@
-# UzakMasa agent - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur (BOM/kodlama sorunu olmasin).
-$AGENT_VERSION = 15
+# UzakMasa / meminPC agent v16 - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur.
+$AGENT_VERSION = 16
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'UzakMasa'
 $cfg = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
@@ -13,6 +13,29 @@ Add-Type -TypeDefinition @"
 using System;
 using System.Text;
 using System.Runtime.InteropServices;
+
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IAudioEndpointVolume {
+  int f0(); int f1(); int f2(); int f3();
+  int SetMasterVolumeLevelScalar(float fLevel, Guid pguidEventContext);
+  int f5();
+  int GetMasterVolumeLevelScalar(out float pfLevel);
+  int f7(); int f8(); int f9(); int f10();
+  int SetMute([MarshalAs(UnmanagedType.Bool)] bool bMute, Guid pguidEventContext);
+  int GetMute(out bool pbMute);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDevice {
+  int Activate(ref Guid iid, int dwClsCtx, IntPtr pActivationParams, [MarshalAs(UnmanagedType.IUnknown)] out object ppInterface);
+}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IMMDeviceEnumerator {
+  int f0();
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice ppDevice);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
+class MMDeviceEnumeratorCom {}
+
 public static class UM {
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
@@ -21,10 +44,36 @@ public static class UM {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll")] public static extern int GetWindowThreadProcessId(IntPtr h, out int pid);
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  [StructLayout(LayoutKind.Sequential)] public struct LII { public uint cbSize; public uint dwTime; }
+  [DllImport("user32.dll")] public static extern bool GetLastInputInfo(ref LII plii);
+  public static uint LastInput() { LII l = new LII(); l.cbSize = 8; GetLastInputInfo(ref l); return l.dwTime; }
+  public static void ScreenOff() { PostMessage((IntPtr)0xFFFF, 0x0112, (IntPtr)0xF170, (IntPtr)2); }
   [DllImport("kernel32.dll")] public static extern bool GetSystemTimes(out long idle, out long kernel, out long user);
   [DllImport("kernel32.dll")] public static extern ulong GetTickCount64();
   [StructLayout(LayoutKind.Sequential)] public struct MEM { public uint len; public uint load; public ulong total; public ulong avail; public ulong tpage; public ulong apage; public ulong tvirt; public ulong avirt; public ulong ext; }
   [DllImport("kernel32.dll")] public static extern bool GlobalMemoryStatusEx(ref MEM m);
+
+  private static IAudioEndpointVolume GetVolObj() {
+    IMMDeviceEnumerator en = (IMMDeviceEnumerator)(new MMDeviceEnumeratorCom());
+    IMMDevice dev;
+    en.GetDefaultAudioEndpoint(0, 1, out dev);
+    Guid iid = typeof(IAudioEndpointVolume).GUID;
+    object o;
+    dev.Activate(ref iid, 23, IntPtr.Zero, out o);
+    return (IAudioEndpointVolume)o;
+  }
+  public static int GetVol() {
+    try { float v; GetVolObj().GetMasterVolumeLevelScalar(out v); return (int)Math.Round(v * 100); } catch { return -1; }
+  }
+  public static void SetVol(int pct) {
+    try {
+      float f = Math.Max(0f, Math.Min(1f, pct / 100f));
+      IAudioEndpointVolume ep = GetVolObj();
+      ep.SetMute(false, Guid.Empty);
+      ep.SetMasterVolumeLevelScalar(f, Guid.Empty);
+    } catch {}
+  }
 }
 "@
 [void][UM]::SetProcessDPIAware()
@@ -67,6 +116,16 @@ function DbString($path) {
 
 $base = "/{0}/$($cfg.key)/$($cfg.id)"   # {0} = info|q|fr|box
 
+# ---------- bekci modu + zamanlayici durumu ----------
+$script:guardOn = $false
+$script:guardFired = $false
+$script:guardLock = $true
+$script:guardBeep = $true
+$script:guardTick = 0
+$script:guardGraceUntil = [DateTime]::MinValue
+$script:powerTimerAt = $null
+$script:powerTimerAct = ''
+
 # ---------- ekran ----------
 function Get-Bounds { [Windows.Forms.Screen]::PrimaryScreen.Bounds }
 function Get-Frame {
@@ -85,7 +144,7 @@ function Get-Frame {
   $g2.Dispose(); $bmp.Dispose()
   $enc = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
   $ep = New-Object Drawing.Imaging.EncoderParameters 1
-  $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$(if ($hi) { 62 } elseif ($fast) { 42 } else { 50 }))
+  $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$(if ($hi) { 75 } elseif ($fast) { 42 } else { 50 }))
   $ms = New-Object IO.MemoryStream
   $small.Save($ms, $enc, $ep)
   $small.Dispose()
@@ -103,7 +162,7 @@ function Send-Frame($hi) {
   DbRaw 'PUT' ($base -f 'fr') $json
 }
 
-# Kareler ayri is parcaciginda gonderilir; boylece tiklamalar kare yuklemesini beklemez
+# Kareler ayri is parcaciginda gonderilir
 $sync = [hashtable]::Synchronized(@{ mode = ''; modeNow = $true; sseState = ''; sseEvents = 0; kick = $false; qurl = "$($cfg.db)$($base -f 'q').json"; on = $false; hi = $false; url = "$($cfg.db)$($base -f 'fr').json"; gf = ${function:Get-Frame}.ToString(); err = ''; lh = ''; fast = 0L })
 $frameWorker = {
   param($sync, $slot)
@@ -114,7 +173,6 @@ $frameWorker = {
   [Net.ServicePointManager]::DefaultConnectionLimit = 16
   $gf = [scriptblock]::Create($sync.gf)
   $md5 = [Security.Cryptography.MD5]::Create()
-  # 3 kanal sirayla kare yakalar; her kanal yuklerken digeri yeni kareyi yakalar
   Start-Sleep -Milliseconds (90 * $slot)
   while ($true) {
     if (-not $sync.on) { Start-Sleep -Milliseconds 150; continue }
@@ -130,7 +188,6 @@ $frameWorker = {
     } catch { $sync.err = $_.Exception.Message; $sync.lh = ''; Start-Sleep -Milliseconds 700 }
   }
 }
-# Komut kuyrugunu canli dinle (Firebase olay akisi): yeni komut gelince ana donguyu hemen uyandir
 $sseWorker = {
   param($sync)
   [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -154,7 +211,6 @@ $ssePs = [powershell]::Create()
 [void]$ssePs.AddScript($sseWorker).AddArgument($sync)
 [void]$ssePs.BeginInvoke()
 
-# Mod bilgisini (Disaridayim/Evdeyim) arka planda dakikada bir oku; zamanlanmis gorev sorgusu yavas
 $modeWorker = {
   param($sync)
   while ($true) {
@@ -176,9 +232,6 @@ foreach ($slot in 0..2) {
 }
 
 # ---------- durum ----------
-function Get-ModeRaw {
-  try { $t = Get-ScheduledTask -TaskName Nobet -ErrorAction Stop; if ($t.State -eq 'Disabled') { return 'home' } else { return 'out' } } catch { return '' }
-}
 $script:cpuPrev = $null
 function Get-Cpu {
   $i = 0L; $k = 0L; $u = 0L
@@ -188,27 +241,38 @@ function Get-Cpu {
   $dt = $cur[1] - $p[1]; if ($dt -le 0) { return 0 }
   return [int][Math]::Max(0, [Math]::Min(100, 100 * (1 - ($cur[0] - $p[0]) / $dt)))
 }
+function Get-FgWindow {
+  $fg = ''; $title = ''
+  try {
+    $h = [UM]::GetForegroundWindow(); $procId = 0
+    [void][UM]::GetWindowThreadProcessId($h, [ref]$procId)
+    $fg = (Get-Process -Id $procId -ErrorAction Stop).ProcessName
+    $sb = New-Object Text.StringBuilder 256
+    [void][UM]::GetWindowText($h, $sb, 256)
+    $title = $sb.ToString()
+  } catch {}
+  return @{ fg = $fg; title = $title }
+}
 function Send-Info {
   $m = New-Object UM+MEM; $m.len = [uint32][Runtime.InteropServices.Marshal]::SizeOf([type][UM+MEM])
   [void][UM]::GlobalMemoryStatusEx([ref]$m)
   $disks = @([IO.DriveInfo]::GetDrives() | Where-Object { $_.DriveType -eq 'Fixed' -and $_.IsReady } | ForEach-Object {
     @{ n = $_.Name.TrimEnd('\'); t = [math]::Round($_.TotalSize / 1GB, 1); f = [math]::Round($_.AvailableFreeSpace / 1GB, 1) } })
-  $fg = ''
-  try {
-    $h = [UM]::GetForegroundWindow(); $procId = 0
-    [void][UM]::GetWindowThreadProcessId($h, [ref]$procId)
-    $fg = (Get-Process -Id $procId -ErrorAction Stop).ProcessName
-  } catch {}
+  $fw = Get-FgWindow
   $bat = -1; $ac = $true
   try { $pw = [Windows.Forms.SystemInformation]::PowerStatus; $ac = ([string]$pw.PowerLineStatus -ne 'Offline'); if ([string]$pw.BatteryChargeStatus -notmatch 'NoSystemBattery') { $bat = [int][Math]::Round($pw.BatteryLifePercent * 100) } } catch {}
   $script:bat = $bat; $script:ac = $ac
+  $gState = if ($script:guardFired) { 2 } elseif ($script:guardOn) { 1 } else { 0 }
+  $tLeft = 0
+  if ($script:powerTimerAt) { $tLeft = [int][Math]::Max(1, [Math]::Ceiling(($script:powerTimerAt - (Get-Date)).TotalMinutes)) }
   $info = @{
-    bat = $bat; ac = $ac; sh = [bool]$cfg.shk
+    bat = $bat; ac = $ac; sh = [bool]$cfg.shk; vol = [UM]::GetVol()
+    guard = $gState; tLeft = $tLeft; tAct = $script:powerTimerAct
     name = $cfg.name; os = 'Windows'; user = $env:USERNAME; ver = $AGENT_VERSION
     cpu = (Get-Cpu)
     ramT = [math]::Round($m.total / 1GB, 1)
     ramF = [math]::Round($m.avail / 1GB, 1)
-    disks = $disks; fg = $fg; up = [int]([UM]::GetTickCount64() / 60000); mode = $sync.mode
+    disks = $disks; fg = $fw.fg; up = [int]([UM]::GetTickCount64() / 60000); mode = $sync.mode
     ts = @{ '.sv' = 'timestamp' }
   }
   Db 'PUT' ($base -f 'info') $info | Out-Null
@@ -241,6 +305,7 @@ function Do-Mouse($c) {
     'up'     { Move-Mouse $c.x $c.y; Mouse-Flag 4 }
     'scroll' { Mouse-Flag 2048 ([int]$c.d) }
   }
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
 }
 function Do-Key($c) {
   if ($c.text) {
@@ -249,16 +314,26 @@ function Do-Key($c) {
       Set-Clipboard -Value $t
       [Windows.Forms.SendKeys]::SendWait('^v')
     } else { [Windows.Forms.SendKeys]::SendWait((Esc-Keys $t)) }
+    if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
     return
   }
   if ($c.key -eq 'WIN') {
-    [UM]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [UM]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero); return
+    [UM]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [UM]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+    if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
+    return
+  }
+  if ($c.key -eq 'WIND') {
+    [UM]::keybd_event(0x5B, 0, 0, [UIntPtr]::Zero); [UM]::keybd_event(0x44, 0, 0, [UIntPtr]::Zero)
+    [UM]::keybd_event(0x44, 0, 2, [UIntPtr]::Zero); [UM]::keybd_event(0x5B, 0, 2, [UIntPtr]::Zero)
+    if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
+    return
   }
   $k = $keyMap[[string]$c.key]
   if (-not $k) { $k = (Esc-Keys ([string]$c.key).ToLower()) }
   $prefix = ''
   foreach ($m in @($c.mods)) { switch ($m) { 'ctrl' { $prefix += '^' } 'alt' { $prefix += '%' } 'shift' { $prefix += '+' } } }
   [Windows.Forms.SendKeys]::SendWait($prefix + $k)
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
 }
 
 # ---------- dosyalar ----------
@@ -289,7 +364,6 @@ function Do-Dl($c) {
     if ($fi.PSIsContainer) { throw 'Klasor indirilemez' }
     if ($fi.Length -gt $bigMax) { throw 'Dosya 100 MB ustu' }
     if ($fi.Length -gt $chunkSize) {
-      # buyuk dosya: once bilgi, sonra parcalar /box/.../out/<rid>/<i>
       $n = [int][Math]::Ceiling($fi.Length / $chunkSize)
       Db 'PUT' $out @{ name = $fi.Name; n = $n; size = $fi.Length } | Out-Null
       $buf = New-Object byte[] $chunkSize
@@ -325,7 +399,6 @@ function Do-File($c) {
   $n = 0
   if ($c.n) { $n = [int]$c.n }
   if ($n -gt 0) {
-    # buyuk dosya: parcalar /in/<id>/p/<i>
     $fs = [IO.File]::Open($target, [IO.FileMode]::Create)
     try {
       for ($i = 0; $i -lt $n; $i++) {
@@ -364,20 +437,23 @@ function Tap-Key($vk) {
 }
 function Do-Power($c) {
   switch ([string]$c.a) {
-    'volup'   { Tap-Key 175; Tap-Key 175; Tap-Key 175 }
-    'voldown' { Tap-Key 174; Tap-Key 174; Tap-Key 174 }
-    'mute'    { Tap-Key 173 }
-    'play'    { Tap-Key 179 }
-    'next'    { Tap-Key 176 }
-    'prev'    { Tap-Key 177 }
-    'bright'  {
+    'volup'     { Tap-Key 175; Tap-Key 175; Tap-Key 175 }
+    'voldown'   { Tap-Key 174; Tap-Key 174; Tap-Key 174 }
+    'mute'      { Tap-Key 173 }
+    'vol'       { [UM]::SetVol([int]$c.v); $script:lastInfo = [DateTime]::MinValue }
+    'play'      { Tap-Key 179 }
+    'next'      { Tap-Key 176 }
+    'prev'      { Tap-Key 177 }
+    'bright'    {
       $v = [Math]::Max(0, [Math]::Min(100, [int]$c.v))
       [void](Get-WmiObject -Namespace root/WMI -Class WmiMonitorBrightnessMethods -ErrorAction Stop).WmiSetBrightness(1, $v)
     }
-    'lock'    { Start-Process -FilePath rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
-    'restart' { Log 'yeniden baslat'; Start-Process -FilePath shutdown.exe -ArgumentList '/r /t 5' -WindowStyle Hidden }
-    'off'     { Log 'kapat'; Start-Process -FilePath shutdown.exe -ArgumentList '/s /t 5' -WindowStyle Hidden }
+    'screenoff' { [UM]::ScreenOff() }
+    'lock'      { Start-Process -FilePath rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' }
+    'restart'   { Log 'yeniden baslat'; Start-Process -FilePath shutdown.exe -ArgumentList '/r /t 5' -WindowStyle Hidden }
+    'off'       { Log 'kapat'; Start-Process -FilePath shutdown.exe -ArgumentList '/s /t 5' -WindowStyle Hidden }
   }
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
 }
 
 # ---------- telefona bildirim (ntfy) ----------
@@ -390,13 +466,108 @@ try {
 function Push($msg) {
   if (-not $ntopic) { return }
   try {
-    [void](Invoke-WebRequest -Uri "https://ntfy.sh/$ntopic" -Method POST -UseBasicParsing -TimeoutSec 10 -Headers @{ Title = "UzakMasa - $($cfg.name)" } -Body ([Text.Encoding]::UTF8.GetBytes([string]$msg)))
+    [void](Invoke-WebRequest -Uri "https://ntfy.sh/$ntopic" -Method POST -UseBasicParsing -TimeoutSec 10 -Headers @{ Title = "meminPC - $($cfg.name)" } -Body ([Text.Encoding]::UTF8.GetBytes([string]$msg)))
   } catch {}
 }
 
+# ---------- v16: Bekci Modu (kurcalama alarmi) ----------
+function Do-Guard($c) {
+  if ($c.clear) {
+    $script:guardFired = $false
+    try { Db 'DELETE' "/box/$($cfg.key)/$($cfg.id)/guard" | Out-Null } catch {}
+    $script:lastInfo = [DateTime]::MinValue
+    return
+  }
+  if ($c.on) {
+    $script:guardOn = $true
+    $script:guardFired = $false
+    $script:guardLock = if ($null -ne $c.lock) { [bool]$c.lock } else { $true }
+    $script:guardBeep = if ($null -ne $c.beep) { [bool]$c.beep } else { $true }
+    $script:guardTick = [UM]::LastInput()
+    $script:guardGraceUntil = (Get-Date).AddSeconds(2)
+    try { Db 'DELETE' "/box/$($cfg.key)/$($cfg.id)/guard" | Out-Null } catch {}
+    Log "bekci modu ACILDI (lock=$($script:guardLock) beep=$($script:guardBeep))"
+    Notify 'Bekci Modu aktif: bilgisayar izleniyor'
+  } else {
+    $script:guardOn = $false
+    $script:guardFired = $false
+    Log 'bekci modu KAPATILDI'
+    Notify 'Bekci Modu kapatildi'
+  }
+  $script:lastInfo = [DateTime]::MinValue
+}
+function Trigger-GuardAlarm {
+  $script:guardFired = $true
+  $fw = Get-FgWindow
+  Log "BEKCI ALARMI tetiklendi! fg=$($fw.fg) title=$($fw.title)"
+  try {
+    $f = Get-Frame $true $false
+    $b64 = [Convert]::ToBase64String($f.bytes)
+    $fgJ = ConvertTo-Json -InputObject ([string]$fw.fg) -Compress
+    $tiJ = ConvertTo-Json -InputObject ([string]$fw.title) -Compress
+    $json = '{"img":"data:image/jpeg;base64,' + $b64 + '","fg":' + $fgJ + ',"title":' + $tiJ + ',"ts":{".sv":"timestamp"}}'
+    DbRaw 'PUT' "/box/$($cfg.key)/$($cfg.id)/guard" $json
+  } catch { Log "bekci foto hatasi: $($_.Exception.Message)" }
+  try { Send-Info } catch {}
+  Push ("ALARM! Bilgisayarina dokunuldu! Aktif: $($fw.fg)")
+  Notify 'ALARM! Izinsiz hareket algilandi!'
+  if ($script:guardBeep) {
+    try {
+      [Console]::Beep(1250, 220); [Console]::Beep(900, 180)
+      [Console]::Beep(1250, 220); [Console]::Beep(1550, 380)
+    } catch {}
+  }
+  if ($script:guardLock) {
+    try { Start-Process -FilePath rundll32.exe -ArgumentList 'user32.dll,LockWorkStation' } catch {}
+  }
+}
+
+# ---------- v16: HD ekran goruntusu / URL ac / sesli oku / zamanlayici / isimle uygulama ----------
+function Do-Snap($c) {
+  $out = "/box/$($cfg.key)/$($cfg.id)/res/$($c.rid)"
+  try {
+    $f = Get-Frame $true $false
+    $b64 = [Convert]::ToBase64String($f.bytes)
+    DbRaw 'PUT' $out ('{"img":"data:image/jpeg;base64,' + $b64 + '","w":' + $f.w + ',"h":' + $f.h + '}')
+  } catch { Db 'PUT' $out @{ err = [string]$_.Exception.Message } | Out-Null }
+}
+function Do-OpenUrl($c) {
+  $u = [string]$c.url
+  if ($u -notmatch '^https?://') { Log "reddedilen url: $u"; return }
+  Start-Process -FilePath $u
+  Log "url acildi: $u"
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
+}
+function Do-Say($c) {
+  $txt = [string]$c.text
+  if (-not $txt) { return }
+  if ($txt.Length -gt 300) { $txt = $txt.Substring(0, 300) }
+  Notify $txt
+  if ($c.speak) {
+    try {
+      Add-Type -AssemblyName System.Speech
+      $sp = New-Object System.Speech.Synthesis.SpeechSynthesizer
+      $sp.SpeakAsync($txt) | Out-Null
+    } catch {}
+  }
+}
+function Do-Timer($c) {
+  $act = [string]$c.act
+  if ($act -eq 'cancel' -or [int]$c.min -le 0) {
+    $script:powerTimerAt = $null; $script:powerTimerAct = ''
+    Log 'zamanlayici iptal'
+    Notify 'Uyku/kapatma zamanlayicisi iptal edildi'
+  } elseif ($act -eq 'hib' -or $act -eq 'off') {
+    $m = [Math]::Max(1, [Math]::Min(720, [int]$c.min))
+    $script:powerTimerAt = (Get-Date).AddMinutes($m)
+    $script:powerTimerAct = $act
+    Log "zamanlayici kuruldu: $m dk ($act)"
+    Notify ("$m dakika sonra " + $(if ($act -eq 'hib') { 'uyutulacak' } else { 'kapatilacak' }))
+  }
+  $script:lastInfo = [DateTime]::MinValue
+}
+
 # ---------- terminal (PIN imzali) ----------
-# Komut ancak telefonda girilen PIN ile imzalanmissa calisir. PIN Firebase'e gitmez;
-# laptopta sadece PIN'in SHA-256 ozeti (config.json -> shk) durur.
 $script:shUsed = @{}
 $script:shJobs = @{}
 $script:shCwd = $userRoot
@@ -475,12 +646,33 @@ function Do-Launch($c) {
   if (-not $known) { Log "bilinmeyen uygulama: $id"; return }
   Start-Process -FilePath explorer.exe -ArgumentList "shell:AppsFolder\$id"
   Log "baslatildi: $id"
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
+}
+function Do-LaunchName($c) {
+  $q = ([string]$c.name).Trim().ToLower()
+  if (-not $q) { return }
+  $apps = Get-AppList
+  $hit = $apps | Where-Object { $_.n.ToLower() -eq $q } | Select-Object -First 1
+  if (-not $hit) { $hit = $apps | Where-Object { $_.n.ToLower().Contains($q) } | Select-Object -First 1 }
+  if ($hit) {
+    Start-Process -FilePath explorer.exe -ArgumentList "shell:AppsFolder\$($hit.id)"
+    Log "sesle baslatildi: $($hit.n)"
+  } else { Log "sesle uygulama bulunamadi: $q" }
+  if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
 }
 function Do-Kill($c) {
   $p = Get-Process -Id ([int]$c.pid) -ErrorAction Stop
   if ($p.Id -eq $PID) { return }
   if ($c.force) { Stop-Process -Id $p.Id -Force } else { [void]$p.CloseMainWindow() }
   Log "kapat: $($p.ProcessName) zorla=$([bool]$c.force)"
+}
+function Do-KillName($c) {
+  $q = ([string]$c.name).Trim().ToLower()
+  if (-not $q) { return }
+  $hits = @(Get-Process | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Id -ne $PID -and ($_.ProcessName.ToLower().Contains($q) -or $_.MainWindowTitle.ToLower().Contains($q)) })
+  foreach ($p in $hits) {
+    try { [void]$p.CloseMainWindow(); Log "sesle kapat: $($p.ProcessName)" } catch {}
+  }
 }
 
 function Do-Mode($c) {
@@ -494,24 +686,30 @@ function Do-Mode($c) {
 
 function Handle($c) {
   switch ($c.t) {
-    'm'    { $sync.fast = [DateTime]::UtcNow.AddMilliseconds(1500).Ticks; Do-Mouse $c }
-    'k'    { $sync.fast = [DateTime]::UtcNow.AddMilliseconds(1500).Ticks; Do-Key $c }
-    'sh'   { Do-Shell $c }
-    'ls'   { Do-Ls $c }
-    'dl'   { Do-Dl $c }
-    'file' { Do-File $c }
-    'mode' { Do-Mode $c }
-    'apps' { Do-Apps $c }
-    'launch' { Do-Launch $c }
-    'kill' { Do-Kill $c }
-    'clip' { Do-Clip $c }
-    'pow'  { Do-Power $c }
-    'hib'  { Log 'hibernate'; Start-Sleep -Seconds 2; Start-Process -FilePath shutdown.exe -ArgumentList '/h' -WindowStyle Hidden }
+    'm'          { $sync.fast = [DateTime]::UtcNow.AddMilliseconds(1500).Ticks; Do-Mouse $c }
+    'k'          { $sync.fast = [DateTime]::UtcNow.AddMilliseconds(1500).Ticks; Do-Key $c }
+    'sh'         { Do-Shell $c }
+    'ls'         { Do-Ls $c }
+    'dl'         { Do-Dl $c }
+    'file'       { Do-File $c }
+    'mode'       { Do-Mode $c }
+    'apps'       { Do-Apps $c }
+    'launch'     { Do-Launch $c }
+    'launchName' { Do-LaunchName $c }
+    'kill'       { Do-Kill $c }
+    'killName'   { Do-KillName $c }
+    'clip'       { Do-Clip $c }
+    'pow'        { Do-Power $c }
+    'guard'      { Do-Guard $c }
+    'snap'       { Do-Snap $c }
+    'open'       { Do-OpenUrl $c }
+    'say'        { Do-Say $c }
+    'timer'      { Do-Timer $c }
+    'hib'        { Log 'hibernate'; Start-Sleep -Seconds 2; Start-Process -FilePath shutdown.exe -ArgumentList '/h' -WindowStyle Hidden }
   }
 }
 
 # ---------- gorunmez baslatici ----------
-# Windows Terminal varsayilan konsolsa "-WindowStyle Hidden" pencereyi gizleyemez; wscript ile tamamen gizli acilir
 $vbs = Join-Path $dir 'start.vbs'
 function Ensure-Launcher {
   try {
@@ -534,14 +732,13 @@ function Check-Update {
       Log "guncellendi -> v$($Matches[1])"
       if (Test-Path $vbs) { Start-Process -FilePath wscript.exe -ArgumentList "`"$vbs`"" }
       else { Start-Process powershell.exe -WindowStyle Hidden -ArgumentList @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$path`"") }
-      # arka plan is parcaciklari sureci acik tutar; kilidi birakip sureci tamamen kapat
       try { $mtx.ReleaseMutex() } catch {}
       [Environment]::Exit(0)
     }
   } catch { Log "guncelleme kontrol hatasi: $($_.Exception.Message)" }
 }
 
-# ---------- sag tik menusu: Gonder > UzakMasa ile gonder > <cihaz> ----------
+# ---------- sag tik menusu ----------
 function Sync-SendTo {
   try {
     $st = Join-Path $env:APPDATA 'Microsoft\Windows\SendTo\UzakMasa ile gonder'
@@ -585,12 +782,11 @@ function Notify($text) {
       $script:tray.Icon = [Drawing.SystemIcons]::Information
       $script:tray.Visible = $true
     }
-    $script:tray.ShowBalloonTip(3000, 'UzakMasa', $text, [Windows.Forms.ToolTipIcon]::Info)
+    $script:tray.ShowBalloonTip(3000, 'meminPC', $text, [Windows.Forms.ToolTipIcon]::Info)
   } catch {}
 }
 
 Log "basladi v$AGENT_VERSION id=$($cfg.id)"
-# Windows acilista baslangic programlarini birkac dakika geciktirir; kapat
 try {
   $ser = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Serialize'
   if (-not (Test-Path $ser)) { New-Item -Path $ser -Force | Out-Null }
@@ -639,8 +835,21 @@ while ($true) {
       Db 'PATCH' (($base -f 'q') + '/c') $del | Out-Null
     }
     if ($script:shJobs.Count) { Poll-Shell }
-    $tCmd = ((Get-Date) - $now).TotalMilliseconds
 
+    # Bekci Modu anlik kontrolu
+    if ($script:guardOn -and -not $script:guardFired -and (Get-Date) -gt $script:guardGraceUntil) {
+      if ([UM]::LastInput() -ne $script:guardTick) { Trigger-GuardAlarm }
+    }
+    # Uyku/Kapatma zamanlayicisi kontrolu
+    if ($script:powerTimerAt -and (Get-Date) -ge $script:powerTimerAt) {
+      $act = $script:powerTimerAct
+      $script:powerTimerAt = $null; $script:powerTimerAct = ''
+      Log "zamanlayici doldu: $act"
+      if ($act -eq 'hib') { Start-Process -FilePath shutdown.exe -ArgumentList '/h' -WindowStyle Hidden }
+      elseif ($act -eq 'off') { Start-Process -FilePath shutdown.exe -ArgumentList '/s /t 5' -WindowStyle Hidden }
+    }
+
+    $tCmd = ((Get-Date) - $now).TotalMilliseconds
     $sync.on = [bool]$screen; $sync.hi = [bool]$hiRes
 
     $infoEvery = if ($recent) { 10 } else { 20 }
@@ -651,12 +860,15 @@ while ($true) {
     if (($now - $lastUpdateCheck).TotalHours -ge 3) { Check-Update; $lastUpdateCheck = $now }
     if (($now - $lastSync).TotalMinutes -ge 5) { Sync-SendTo; $lastSync = $now }
     if ($sync.sseState -ne $script:lastSse) { $script:lastSse = $sync.sseState; Log "canli baglanti: $($sync.sseState)" }
-    # bildirimler: 90 sn uyanik kaldiysa (Nobet gorevinin kisa uyanislari sayilmaz) ve pil dusukse
     if ($pendingWake -and ($now - $pendingWake).TotalSeconds -gt 90) { $pendingWake = $null; Push 'Bilgisayar acik ve hazir.' }
     if (-not $script:ac -and $script:bat -ge 0 -and $script:bat -le 20) { if (-not $batWarned) { $batWarned = $true; Push ("Pil dusuk: %{0}" -f $script:bat) } } elseif ($script:ac -or $script:bat -gt 25) { $batWarned = $false }
     $errCount = 0
-    $until = (Get-Date).AddMilliseconds($(if ($script:shJobs.Count) { 300 } elseif ($recent) { 1500 } else { 3000 }))
-    while (-not $sync.kick -and (Get-Date) -lt $until) { Start-Sleep -Milliseconds 15 }
+    $waitMs = if ($script:shJobs.Count) { 300 } elseif ($script:guardOn -and -not $script:guardFired) { 500 } elseif ($recent) { 1500 } else { 3000 }
+    $until = (Get-Date).AddMilliseconds($waitMs)
+    while (-not $sync.kick -and (Get-Date) -lt $until) {
+      if ($script:guardOn -and -not $script:guardFired -and (Get-Date) -gt $script:guardGraceUntil -and ([UM]::LastInput() -ne $script:guardTick)) { Trigger-GuardAlarm; break }
+      Start-Sleep -Milliseconds 15
+    }
   } catch {
     $sync.on = $false
     $errCount++
