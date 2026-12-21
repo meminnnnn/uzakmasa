@@ -55,10 +55,20 @@ function listen(path, onData){
 }
 
 /* ---- Cihaz listesi ---- */
+async function refreshInfo(){
+  if (!S.db || !S.key) return;
+  try{ const d = await dbGet(P('info')); infoData = d || {}; render(); }catch(e){}
+}
 function startInfo(){
   if (infoES) infoES.close();
+  refreshInfo();
   infoES = listen(P('info'), d => { infoData = d || {}; render(); });
 }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && S.db) startInfo(); });
+window.addEventListener('pageshow', () => { if (S.db) startInfo(); });
+window.addEventListener('focus', () => { if (S.db) refreshInfo(); });
+window.addEventListener('online', () => { if (S.db) startInfo(); });
+setInterval(() => { if (!document.hidden && S.db) refreshInfo(); }, 20000);
 const fmtUp = m => m >= 1440 ? Math.floor(m/1440) + ' gün' : m >= 60 ? Math.floor(m/60) + ' sa' : m + ' dk';
 const cls = p => p >= 90 ? 'b' : p >= 75 ? 'w' : '';
 function bar(label, right, pct){ pct = Math.max(0, Math.min(100, pct)); return `<div class="row"><div class="lbl"><span>${label}</span><span>${right}</span></div><div class="bar ${cls(pct)}"><i style="width:${pct}%"></i></div></div>`; }
