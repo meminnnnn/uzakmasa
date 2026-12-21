@@ -1,5 +1,5 @@
-# UzakMasa / meminPC agent v16 - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur.
-$AGENT_VERSION = 16
+# UzakMasa / meminPC agent v17 - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur.
+$AGENT_VERSION = 17
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'UzakMasa'
 $cfg = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
@@ -531,6 +531,41 @@ function Do-Snap($c) {
     DbRaw 'PUT' $out ('{"img":"data:image/jpeg;base64,' + $b64 + '","w":' + $f.w + ',"h":' + $f.h + '}')
   } catch { Db 'PUT' $out @{ err = [string]$_.Exception.Message } | Out-Null }
 }
+function Do-Beam($c) {
+  $node = "/box/$($cfg.key)/$($cfg.id)/in/$($c.id)"
+  $resPath = if ($c.rid) { "/box/$($cfg.key)/$($cfg.id)/res/$($c.rid)" } else { $null }
+  try {
+    $b64 = DbString "$node/b64"
+    if (-not $b64) { throw 'Fotograf verisi bulunamadi' }
+    $bytes = [Convert]::FromBase64String($b64)
+    $ms = New-Object IO.MemoryStream(,$bytes)
+    $tmp = [Drawing.Image]::FromStream($ms)
+    $bmp = New-Object Drawing.Bitmap $tmp
+    $tmp.Dispose(); $ms.Dispose()
+    [Windows.Forms.Clipboard]::SetDataObject($bmp, $true, 6, 120)
+    $bmp.Dispose()
+    $savedAs = ''
+    if ($c.save) {
+      $dest = Join-Path $userRoot 'Downloads\UzakMasa'
+      New-Item -ItemType Directory -Force -Path $dest | Out-Null
+      $savedAs = 'isin-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.jpg'
+      [IO.File]::WriteAllBytes((Join-Path $dest $savedAs), $bytes)
+    }
+    if ($c.paste) {
+      Start-Sleep -Milliseconds 180
+      [Windows.Forms.SendKeys]::SendWait('^v')
+    }
+    if ($script:guardOn -and -not $script:guardFired) { $script:guardTick = [UM]::LastInput() }
+    Notify $(if ($c.paste) { 'Fotograf isinlandi ve yapistirildi!' } else { 'Fotograf PC panosuna alindi (Ctrl+V hazir)!' })
+    Log "foto isinlandi (paste=$([bool]$c.paste) save=$([bool]$c.save) bytes=$($bytes.Length))"
+    if ($resPath) { Db 'PUT' $resPath @{ ok = 1; saved = $savedAs } | Out-Null }
+  } catch {
+    Log "foto isinlama hatasi: $($_.Exception.Message)"
+    if ($resPath) { try { Db 'PUT' $resPath @{ err = [string]$_.Exception.Message } | Out-Null } catch {} }
+  } finally {
+    try { Db 'DELETE' $node | Out-Null } catch {}
+  }
+}
 function Do-OpenUrl($c) {
   $u = [string]$c.url
   if ($u -notmatch '^https?://') { Log "reddedilen url: $u"; return }
@@ -702,6 +737,7 @@ function Handle($c) {
     'pow'        { Do-Power $c }
     'guard'      { Do-Guard $c }
     'snap'       { Do-Snap $c }
+    'beam'       { Do-Beam $c }
     'open'       { Do-OpenUrl $c }
     'say'        { Do-Say $c }
     'timer'      { Do-Timer $c }

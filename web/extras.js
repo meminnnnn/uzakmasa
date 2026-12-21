@@ -1,4 +1,4 @@
-/* meminPC v23 eklentileri: Bekci Modu (anti-tamper alarm), Gelismis Turkce Sesli Komut (coklu/uzun cumle + mobil mikrofon duzeltmesi), HD Ekran Foto */
+/* meminPC v26 eklentileri: Bekci Modu, Gelismis Turkce Sesli Komut, Kamera/Foto Isinlayici + HD Ekran Foto */
 'use strict';
 (function(){
   if (window.__umExtras) return;
@@ -10,11 +10,11 @@
   I.mic = '<rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10a7 7 0 0 0 14 0M12 19v3M8 22h8"/>';
   I.cam = '<path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/>';
 
-  /* 3x3 simetrik buton izgara: Bekci, Sesli Komut, Ekran Foto */
+  /* 3x3 simetrik buton izgara: Bekci, Sesli Komut, Foto Isinla */
   if (typeof TILES !== 'undefined' && !TILES.some(t => t[0] === 'guard')) {
     TILES.push(['guard', 'shield', 'Bekçi', 350]);
     TILES.push(['voice', 'mic', 'Sesli Komut', 285]);
-    TILES.push(['snap', 'cam', 'Ekran Foto', 195]);
+    TILES.push(['beam', 'cam', 'Foto Işınla', 195]);
   }
 
   /* Stiller */
@@ -43,6 +43,11 @@
   .vq{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
   .vq button{font-size:12px;padding:6px 10px;border-radius:99px}
   .vrow{display:flex;gap:8px;margin-top:10px}.vrow input{flex:1}
+  .bgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:10px 0 6px}
+  .bgrid button{flex-direction:column;gap:6px;padding:18px 10px;border-radius:18px;font-size:14px;font-weight:600}
+  .bgrid button svg{width:26px;height:26px}
+  #bStat{min-height:22px;font-size:13px;text-align:center;margin:8px 0 4px;color:#5fe39b}
+  #bStat.err{color:#ff8a9a}
   `;
   document.head.appendChild(css);
 
@@ -87,9 +92,25 @@
   const mSnap = document.createElement('div');
   mSnap.className = 'modal'; mSnap.id = 'mSnap';
   mSnap.innerHTML = `<div class="sheet">
-    <div class="shead"><h2 id="sTitle">HD Ekran Fotoğrafı</h2><button class="sm" id="sAgain">Yeniden çek</button></div>
-    <div id="sBody" class="note">Çekiliyor…</div>
+    <div class="shead"><h2 id="sTitle">Foto Işınla</h2><button class="sm" id="sAgain" style="display:none">Yeniden çek</button></div>
+    <div class="seg"><button id="bTabSend" class="on">📱→💻 PC'ye Işınla</button><button id="bTabSnap">💻→📱 PC Ekranı</button></div>
+    <div id="bPaneSend">
+      <div class="sub">Telefon kamerasıyla belge/foto çek veya galeriden seç — anında PC panosuna ışınlanır (istersen direkt yapıştırır).</div>
+      <div class="bgrid">
+        <button class="pri" id="bCamBtn">${ic('cam')}Kamerayla Çek</button>
+        <button id="bGalBtn">${ic('folder')}Galeriden Seç</button>
+      </div>
+      <label class="gopt"><span>PC'de otomatik yapıştır (Ctrl+V)</span><input type="checkbox" id="bPaste" checked></label>
+      <label class="gopt"><span>İndirilenler\\UzakMasa klasörüne de kaydet</span><input type="checkbox" id="bSave"></label>
+      <div id="bStat"></div>
+      <div id="bPrev" style="display:none"><div class="gshot"><img id="bImg" alt="Işınlanan foto"><div class="cap"><span id="bCapL"></span><span id="bCapR"></span></div></div></div>
+    </div>
+    <div id="bPaneSnap" style="display:none">
+      <div id="sBody" class="note">PC'den tam çözünürlüklü ekran görüntüsü almak için "Yeniden çek"e bas.</div>
+    </div>
     <div class="btns"><button class="pri" id="sSave" style="display:none">Telefona indir</button><button onclick="closeM('mSnap')">Kapat</button></div>
+    <input type="file" id="bCamIn" accept="image/*" capture="environment" style="display:none">
+    <input type="file" id="bGalIn" accept="image/*" style="display:none">
   </div>`;
   document.body.appendChild(mSnap);
 
@@ -146,7 +167,7 @@
     const id = b.closest('.card').dataset.id, a = b.dataset.a;
     if (a === 'guard') openGuard(id);
     else if (a === 'voice') openVoice(id);
-    else if (a === 'snap') openSnap(id);
+    else if (a === 'beam' || a === 'snap') openBeam(id);
   });
 
   /* ==================== BEKCI MODU ==================== */
@@ -232,24 +253,130 @@
     document.body.appendChild(a); a.click(); a.remove();
   };
 
-  /* ==================== HD EKRAN FOTO ==================== */
-  let sDev = null, sLastImg = '';
+  /* ==================== FOTO ISINLA (KAMERA -> PC PANO) + HD EKRAN FOTO ==================== */
+  let sDev = null, sLastImg = '', bBusy = false;
+  try {
+    const bp = JSON.parse(localStorage.getItem('um-beam-pref') || '{}');
+    if (typeof bp.paste === 'boolean') $('bPaste').checked = bp.paste;
+    if (typeof bp.save === 'boolean') $('bSave').checked = bp.save;
+  } catch(e){}
+  function saveBeamPref(){
+    try { localStorage.setItem('um-beam-pref', JSON.stringify({ paste: $('bPaste').checked, save: $('bSave').checked })); } catch(e){}
+  }
+  $('bPaste').onchange = saveBeamPref;
+  $('bSave').onchange = saveBeamPref;
+
+  function setBeamTab(tab){
+    const isSend = tab === 'send';
+    $('bTabSend').classList.toggle('on', isSend);
+    $('bTabSnap').classList.toggle('on', !isSend);
+    $('bPaneSend').style.display = isSend ? '' : 'none';
+    $('bPaneSnap').style.display = isSend ? 'none' : '';
+    $('sAgain').style.display = isSend ? 'none' : '';
+    $('sSave').style.display = (!isSend && sLastImg) ? '' : 'none';
+  }
+  $('bTabSend').onclick = () => setBeamTab('send');
+  $('bTabSnap').onclick = () => { setBeamTab('snap'); if (sDev && !sLastImg) takeSnap(sDev); };
+
+  function openBeam(id){
+    sDev = id; sLastImg = '';
+    $('sTitle').textContent = ((infoData[id] && infoData[id].name) || id) + ' · Foto Işınla';
+    $('bStat').textContent = ''; $('bStat').className = '';
+    setBeamTab('send');
+    showM('mSnap');
+  }
+
+  function fileToJpeg(file, maxSide, quality){
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const im = new Image();
+      im.onload = () => {
+        try {
+          let w = im.naturalWidth || im.width, h = im.naturalHeight || im.height;
+          const sc = Math.min(1, maxSide / Math.max(w, h));
+          w = Math.max(1, Math.round(w * sc)); h = Math.max(1, Math.round(h * sc));
+          const cv = document.createElement('canvas'); cv.width = w; cv.height = h;
+          const ctx = cv.getContext('2d');
+          ctx.fillStyle = '#ffffff'; ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(im, 0, 0, w, h);
+          const dataUrl = cv.toDataURL('image/jpeg', quality);
+          URL.revokeObjectURL(url);
+          resolve({ dataUrl, b64: dataUrl.split(',')[1], w, h });
+        } catch(err) { URL.revokeObjectURL(url); reject(err); }
+      };
+      im.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Görsel okunamadı')); };
+      im.src = url;
+    });
+  }
+
+  async function handleBeamFile(file){
+    if (!file || !sDev || bBusy) return;
+    const id = sDev, d = infoData[id] || {};
+    if ((d.ver || 0) < 17) {
+      $('bStat').className = 'err';
+      $('bStat').textContent = 'Bu özellik için PC ajanının v17 olması gerekir (güncelleniyor…).';
+      return;
+    }
+    bBusy = true;
+    $('bCamBtn').disabled = true; $('bGalBtn').disabled = true;
+    $('bStat').className = '';
+    $('bStat').textContent = '⚡ Fotoğraf hazırlanıyor…';
+    const fid = 'bm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    const node = P('box', id) + '/in/' + fid;
+    try {
+      const jpg = await fileToJpeg(file, 1920, 0.88);
+      $('bImg').src = jpg.dataUrl;
+      $('bCapL').textContent = jpg.w + '×' + jpg.h;
+      $('bCapR').textContent = Math.round(jpg.b64.length * 0.75 / 1024) + ' KB';
+      $('bPrev').style.display = '';
+      $('bStat').textContent = '⚡ Bilgisayara ışınlanıyor…';
+      await dbPut(node + '/b64', jpg.b64);
+      const r = rid(), paste = $('bPaste').checked, save = $('bSave').checked;
+      await cmd(id, { t: 'beam', id: fid, rid: r, paste, save });
+      const res = await waitRes(id, r, 20);
+      if (!res) {
+        $('bStat').className = 'err';
+        $('bStat').textContent = 'Bilgisayar yanıt vermedi (çevrimiçi mi?).';
+        dbDel(node);
+      } else if (res.err) {
+        $('bStat').className = 'err';
+        $('bStat').textContent = 'Hata: ' + res.err;
+      } else {
+        $('bStat').className = '';
+        $('bStat').textContent = (paste ? '✅ Bilgisayara ışınlandı ve yapıştırıldı!' : '✅ PC panosuna kopyalandı (Ctrl+V hazır)!') + (res.saved ? ' (' + res.saved + ')' : '');
+        toast(paste ? 'PC’ye yapıştırıldı!' : 'PC panosuna kopyalandı!', 2500);
+      }
+    } catch(err) {
+      $('bStat').className = 'err';
+      $('bStat').textContent = 'Gönderilemedi: ' + (err && err.message || err);
+      dbDel(node);
+    } finally {
+      bBusy = false;
+      $('bCamBtn').disabled = false; $('bGalBtn').disabled = false;
+    }
+  }
+
+  $('bCamBtn').onclick = () => { $('bCamIn').value = ''; $('bCamIn').click(); };
+  $('bGalBtn').onclick = () => { $('bGalIn').value = ''; $('bGalIn').click(); };
+  $('bCamIn').onchange = e => { if (e.target.files && e.target.files[0]) handleBeamFile(e.target.files[0]); };
+  $('bGalIn').onchange = e => { if (e.target.files && e.target.files[0]) handleBeamFile(e.target.files[0]); };
+
   async function takeSnap(id){
     sDev = id; sLastImg = '';
-    $('sTitle').textContent = ((infoData[id] && infoData[id].name) || id) + ' · HD Ekran Foto';
+    $('sTitle').textContent = ((infoData[id] && infoData[id].name) || id) + ' · Foto Işınla';
+    setBeamTab('snap');
     $('sBody').innerHTML = '<div class="note">HD ekran görüntüsü alınıyor…</div>';
     $('sSave').style.display = 'none';
     showM('mSnap');
     const r = rid();
     await cmd(id, { t: 'snap', rid: r });
     const res = await waitRes(id, r, 25);
-    if (!res) { $('sBody').innerHTML = '<div class="warn">Bilgisayar yanıt vermedi (ajan v16 mı?).</div>'; return; }
+    if (!res) { $('sBody').innerHTML = '<div class="warn">Bilgisayar yanıt vermedi (ajan v16+ mı?).</div>'; return; }
     if (res.err) { $('sBody').innerHTML = '<div class="warn">' + esc(res.err) + '</div>'; return; }
     sLastImg = res.img;
     $('sBody').innerHTML = '<div class="gshot"><img src="' + res.img + '" alt="Ekran"><div class="cap"><span>' + (res.w || '') + '×' + (res.h || '') + '</span><span>HD JPEG</span></div></div>';
     $('sSave').style.display = '';
   }
-  function openSnap(id){ takeSnap(id); }
   $('sAgain').onclick = () => { if (sDev) takeSnap(sDev); };
   $('sSave').onclick = () => {
     if (!sLastImg) return;
