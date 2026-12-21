@@ -3,6 +3,9 @@
 (function(){
   if (window.__umExtras) return;
   window.__umExtras = true;
+  
+let gDev = null, gLastImg = '';
+
 
   /* Yeni ikonlar */
   I.shield = '<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>';
@@ -147,7 +150,7 @@
   });
 
   /* ==================== BEKCI MODU ==================== */
-  let gDev = null, gLastImg = '';
+  
   try {
     const pref = JSON.parse(localStorage.getItem('um-guard-pref') || '{}');
     if (typeof pref.lock === 'boolean') $('gLock').checked = pref.lock;
