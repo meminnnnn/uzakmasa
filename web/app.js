@@ -15,5 +15,5 @@
   var s=document.createElement('script'); s.src='/app-core.js?v=20'; s.async=false; document.body.appendChild(s);
   var t=document.createElement('script'); t.src='/term-fix.js?v=151'; t.async=false; document.body.appendChild(t);
   var u=document.createElement('script'); u.src='/ui.js?v=20'; u.async=false; document.body.appendChild(u);
-  var x=document.createElement('script'); x.src='/extras.js?v=21'; x.async=false; document.body.appendChild(x);
+  var x=document.createElement('script'); x.src='/extras.js?v=22'; x.async=false; document.body.appendChild(x);
 })();
