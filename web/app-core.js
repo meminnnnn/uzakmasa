@@ -54,6 +54,17 @@ function listen(path, onData){
   return es;
 }
 
+/* ---- Sunucu saati senkronu (telefon saat kaymasi duzeltmesi) ---- */
+let srvOff = 0;
+const nowSrv = () => Date.now() + srvOff;
+async function syncTime(){
+  if (!S.db || !S.key) return;
+  try{
+    const t0 = Date.now();
+    const sv = await dbPut(P('q') + '/_t', {'.sv': 'timestamp'});
+    if (typeof sv === 'number'){ srvOff = sv - Math.round((t0 + Date.now()) / 2); render(); }
+  }catch(e){}
+}
 /* ---- Cihaz listesi ---- */
 async function refreshInfo(){
   if (!S.db || !S.key) return;
@@ -61,7 +72,7 @@ async function refreshInfo(){
 }
 function startInfo(){
   if (infoES) infoES.close();
-  refreshInfo();
+  syncTime(); refreshInfo();
   infoES = listen(P('info'), d => { infoData = d || {}; render(); });
 }
 document.addEventListener('visibilitychange', () => { if (!document.hidden && S.db) startInfo(); });
@@ -112,7 +123,7 @@ const I = {
   bat:'<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/>'
 };
 const ic = n => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[n]}</svg>`;
-const ago = ts => { if (!ts) return ''; const m = Math.round((Date.now() - ts) / 60000); return m < 60 ? m + ' dk önce' : m < 1440 ? Math.round(m / 60) + ' sa önce' : Math.round(m / 1440) + ' gün önce'; };
+const ago = ts => { if (!ts) return ''; const m = Math.max(0, Math.round((nowSrv() - ts) / 60000)); return m < 60 ? m + ' dk önce' : m < 1440 ? Math.round(m / 60) + ' sa önce' : Math.round(m / 1440) + ' gün önce'; };
 
 const wakeAt = {};
 function wakeBtn(id){
@@ -139,7 +150,7 @@ function render(){
   $('empty').style.display = ids.length ? 'none' : 'block';
   $('grid').innerHTML = ids.map(id => {
     const d = infoData[id] || {};
-    const online = d.ts && (Date.now() - d.ts) < 60000;
+    const online = d.ts && (nowSrv() - d.ts) < 90000;
     const ramU = (d.ramT - d.ramF) || 0, ramP = d.ramT ? ramU / d.ramT * 100 : 0;
     const disks = (d.disks || []).map(k => bar('Disk ' + esc(k.n), `${(k.t - k.f).toFixed(0)} / ${k.t.toFixed(0)} GB`, k.t ? (k.t - k.f) / k.t * 100 : 0)).join('');
     const chips = online
@@ -422,7 +433,7 @@ function openViewer(id){
   let lastC = 0;
   vES = listen(P('fr', id), d => { if (d && d.img){ if (d.c){ if (d.c < lastC) return; lastC = d.c; } showFrame(d.img); vLast = Date.now(); } });
   vTimer = setInterval(() => {
-    const d = infoData[vDev] || {}, ok = d.ts && Date.now() - d.ts < 15000;
+    const d = infoData[vDev] || {}, ok = d.ts && (nowSrv() - d.ts) < 25000;
     $('vstat').classList.toggle('ok', !!ok);
     $('vstat').textContent = ok ? '● Bağlı' : (vLast ? 'Bağlantı bekleniyor…' : 'bağlanıyor…');
   }, 1000);
