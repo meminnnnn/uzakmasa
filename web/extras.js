@@ -1,4 +1,4 @@
-/* meminPC v27 eklentileri: Bekci Modu, Gelismis Turkce Sesli Komut, Foto Isinlayici, Tam Ekran Full HD + 90° Yan Ekran */
+/* meminPC v28 eklentileri: Bekci Modu, Gelismis Turkce Sesli Komut, Foto Isinlayici, Tam Ekran Full HD, Firebase Uyandirma */
 'use strict';
 (function(){
   if (window.__umExtras) return;
@@ -976,4 +976,19 @@
       if (window.innerWidth > window.innerHeight && vRot) applyRot(false);
     });
   }
+
+  /* ==================== GUVENILIR FIREBASE UYANDIRMA (v28) ==================== */
+  window.wakeDevice = async function(id){
+    try {
+      await dbPut(P('q') + '/_wake', { ts: { '.sv': 'timestamp' }, id: id || '' });
+      if (typeof defaultWake === 'function') {
+        defaultWake().then(def => fetch('https://ntfy.sh/' + encodeURIComponent(def), { method: 'POST', body: 'ac' }).catch(() => {})).catch(() => {});
+      }
+      wakeAt[id] = Date.now();
+      render();
+      toast('Uyandırma sinyali gitti. Bilgisayar en fazla 20 dk içinde açılır.', 5000);
+    } catch(e) {
+      toast('Sinyal gönderilemedi (' + (e && e.message || 'bağlantı hatası') + ')', 4500);
+    }
+  };
 })();
