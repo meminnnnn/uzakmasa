@@ -1,4 +1,4 @@
-/* meminPC v26 eklentileri: Bekci Modu, Gelismis Turkce Sesli Komut, Kamera/Foto Isinlayici + HD Ekran Foto */
+/* meminPC v27 eklentileri: Bekci Modu, Gelismis Turkce Sesli Komut, Foto Isinlayici, Tam Ekran Full HD + 90° Yan Ekran */
 'use strict';
 (function(){
   if (window.__umExtras) return;
@@ -48,6 +48,11 @@
   .bgrid button svg{width:26px;height:26px}
   #bStat{min-height:22px;font-size:13px;text-align:center;margin:8px 0 4px;color:#5fe39b}
   #bStat.err{color:#ff8a9a}
+  /* Tam ekran Full HD goruntuleyici + 90 derece yan ekran modu */
+  #viewer.full #vimg{width:100%;height:100%;object-fit:contain}
+  #viewer.vrot #vwrap{position:fixed!important;top:50%!important;left:50%!important;width:100vh!important;width:100dvh!important;height:100vw!important;inset:auto!important;transform:translate(-50%,-50%) rotate(90deg);transform-origin:center center}
+  #viewer.vrot .rip{display:none}
+  #vHdBtn.on,#vRotBtn.on{background:rgba(124,92,255,.35);border-color:rgba(160,120,255,.8);color:#fff}
   `;
   document.head.appendChild(css);
 
@@ -892,4 +897,83 @@
   $('vCmdGo').onclick = () => { const v = $('vCmdIn').value.trim(); if (v) { $('vCmdIn').value = ''; runVoiceCommand(v); } };
   $('vCmdIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); $('vCmdGo').click(); } });
   $('vSamples').addEventListener('click', e => { const b = e.target.closest('button[data-vs]'); if (b) runVoiceCommand(SAMPLES[+b.dataset.vs]); });
+
+  /* ==================== TAM EKRAN FULL HD + 90° YAN EKRAN ==================== */
+  let vHD = true, vRot = false;
+  const vtop = $('vtop');
+  if (vtop && !$('vHdBtn')) {
+    const hdBtn = document.createElement('button');
+    hdBtn.className = 'sm on'; hdBtn.id = 'vHdBtn'; hdBtn.textContent = 'HD';
+    const rotBtn = document.createElement('button');
+    rotBtn.className = 'sm'; rotBtn.id = 'vRotBtn'; rotBtn.textContent = '🔄 Yan';
+    const statEl = $('vstat');
+    vtop.insertBefore(hdBtn, statEl);
+    vtop.insertBefore(rotBtn, statEl);
+
+    function applyRot(on){
+      vRot = !!on;
+      $('viewer').classList.toggle('vrot', vRot);
+      rotBtn.classList.toggle('on', vRot);
+      rotBtn.textContent = vRot ? '🔄 Dikey' : '🔄 Yan';
+      if (typeof resetZ === 'function') resetZ();
+    }
+    function applyHD(on){
+      vHD = !!on;
+      hdBtn.classList.toggle('on', vHD);
+      hdBtn.textContent = vHD ? 'HD' : 'Hızlı';
+      if (vDev) ping(vDev, (vHD || zs > 1.3) ? 'S' : 's');
+    }
+
+    tap(hdBtn, () => { applyHD(!vHD); toast(vHD ? 'Full HD (1080p) açık' : 'Hızlı mod (düşük veri)', 1600); });
+    tap(rotBtn, () => { applyRot(!vRot); });
+
+    /* 90 derece yan ekranda piksel hassasiyetinde dokunus koordinat esleme */
+    const _origNorm = window.norm;
+    window.norm = function(ev){
+      if (!vRot) return _origNorm(ev);
+      const img = $('vimg'), r = img.getBoundingClientRect();
+      const nw = img.naturalWidth || 1, nh = img.naturalHeight || 1;
+      const sc = Math.min(r.height / nw, r.width / nh);
+      const vw = nh * sc, vh = nw * sc;
+      const ox = r.left + (r.width - vw) / 2, oy = r.top + (r.height - vh) / 2;
+      const x = (ev.clientY - oy) / vh;
+      const y = 1 - (ev.clientX - ox) / vw;
+      return (x < 0 || x > 1 || y < 0 || y > 1) ? null : { x: +x.toFixed(4), y: +y.toFixed(4) };
+    };
+
+    const _origOpenViewer = window.openViewer;
+    window.openViewer = function(id){
+      _origOpenViewer(id);
+      /* Varsayilan olarak Full HD ('S') ve tam ekran ac */
+      clearInterval(vBeat);
+      ping(id, vHD ? 'S' : 's');
+      vBeat = setInterval(() => ping(id, (vHD || zs > 1.3) ? 'S' : 's'), 3000);
+      setFull(true);
+      /* Dikey telefonda otomatik 90 derece tam ekran yan moduna gec */
+      const isPortraitPhone = window.innerHeight > window.innerWidth && window.innerWidth < 700;
+      applyRot(isPortraitPhone);
+      applyHD(vHD);
+    };
+
+    const _origPing = window.ping;
+    window.ping = function(id, kind){
+      if (kind === 's' && vHD) kind = 'S';
+      return _origPing(id, kind);
+    };
+
+    const _origCloseViewer = window.closeViewer;
+    window.closeViewer = function(){
+      applyRot(false);
+      _origCloseViewer();
+    };
+    new MutationObserver(() => {
+      if (!$('viewer').classList.contains('show') && vRot) applyRot(false);
+    }).observe($('viewer'), { attributes: true, attributeFilter: ['class'] });
+
+    /* Telefonu fiziksel olarak yan cevirince cift donmeyi engelle */
+    window.addEventListener('resize', () => {
+      if (!vDev) return;
+      if (window.innerWidth > window.innerHeight && vRot) applyRot(false);
+    });
+  }
 })();

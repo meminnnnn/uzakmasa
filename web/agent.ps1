@@ -1,5 +1,5 @@
-# UzakMasa / meminPC agent v17 - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur.
-$AGENT_VERSION = 17
+# UzakMasa / meminPC agent v18 - Windows PowerShell 5.1, sifir bagimlilik. Dosya ASCII tutulur.
+$AGENT_VERSION = 18
 $ErrorActionPreference = 'Stop'
 $dir = Join-Path $env:LOCALAPPDATA 'UzakMasa'
 $cfg = Get-Content (Join-Path $dir 'config.json') -Raw | ConvertFrom-Json
@@ -135,16 +135,24 @@ function Get-Frame {
   $g = [Drawing.Graphics]::FromImage($bmp)
   $g.CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size)
   $g.Dispose()
-  $scale = [Math]::Min(1.0, $(if ($hi) { 1920.0 } elseif ($fast) { 860.0 } else { 1100.0 }) / $b.Width)
+  $targetW = if ($hi) { 1920.0 } elseif ($fast) { 1440.0 } else { 1280.0 }
+  $scale = [Math]::Min(1.0, $targetW / $b.Width)
   $tw = [int]($b.Width * $scale); $th = [int]($b.Height * $scale)
-  $small = New-Object Drawing.Bitmap $tw, $th
-  $g2 = [Drawing.Graphics]::FromImage($small)
-  $g2.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::Bilinear
-  $g2.DrawImage($bmp, 0, 0, $tw, $th)
-  $g2.Dispose(); $bmp.Dispose()
+  if ($tw -eq $b.Width -and $th -eq $b.Height) {
+    $small = $bmp
+  } else {
+    $small = New-Object Drawing.Bitmap $tw, $th
+    $g2 = [Drawing.Graphics]::FromImage($small)
+    $g2.InterpolationMode = [Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g2.SmoothingMode = [Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g2.PixelOffsetMode = [Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g2.DrawImage($bmp, 0, 0, $tw, $th)
+    $g2.Dispose(); $bmp.Dispose()
+  }
   $enc = [Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq 'image/jpeg' }
   $ep = New-Object Drawing.Imaging.EncoderParameters 1
-  $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$(if ($hi) { 75 } elseif ($fast) { 42 } else { 50 }))
+  $qVal = if ($hi -and $fast) { 74 } elseif ($hi) { 84 } elseif ($fast) { 64 } else { 68 }
+  $ep.Param[0] = New-Object Drawing.Imaging.EncoderParameter ([Drawing.Imaging.Encoder]::Quality), ([long]$qVal)
   $ms = New-Object IO.MemoryStream
   $small.Save($ms, $enc, $ep)
   $small.Dispose()
@@ -177,7 +185,7 @@ $frameWorker = {
   while ($true) {
     if (-not $sync.on) { Start-Sleep -Milliseconds 150; continue }
     try {
-      $fast = ([DateTime]::UtcNow.Ticks -lt $sync.fast) -and -not $sync.hi
+      $fast = ([DateTime]::UtcNow.Ticks -lt $sync.fast)
       $ts = [long]([DateTime]::UtcNow - [DateTime]'1970-01-01').TotalMilliseconds
       $f = & $gf $sync.hi $fast
       $h = [BitConverter]::ToString($md5.ComputeHash($f.bytes))
